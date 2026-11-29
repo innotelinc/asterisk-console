@@ -18,7 +18,7 @@ import {
 } from './db.js';
 import {
   hashPassword, hashToken, verifyPassword, sessionFromRequest, setSessionCookies,
-  clearSessionCookies, csrfOk, hasRole, throttleKey, tooManyAttempts,
+  clearSessionCookies, clientAddress, csrfOk, hasRole, throttleKey, tooManyAttempts,
   recordFailure, clearFailures, tokenFromRequest
 } from './auth.js';
 import {
@@ -83,7 +83,17 @@ function trustProxyFromEnv(raw) {
   return value;
 }
 
-app.set('trust proxy', trustProxyFromEnv(process.env.TRUST_PROXY));
+/** The resolved mode in words, so a deployment can be read from its first log line. */
+function trustProxyMode(value) {
+  if (value === true) return 'every hop (the leftmost X-Forwarded-For entry is taken as the client)';
+  if (value === false) return 'none (socket address only — behind a proxy every client looks like the proxy)';
+  if (typeof value === 'number') return `${value} hop${value === 1 ? '' : 's'}`;
+  return `${value} (the rightmost X-Forwarded-For entry that is not one of these)`;
+}
+
+const TRUST_PROXY = trustProxyFromEnv(process.env.TRUST_PROXY);
+app.set('trust proxy', TRUST_PROXY);
+const TRUST_PROXY_MODE = trustProxyMode(TRUST_PROXY);
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.text({ type: ['text/csv', 'text/plain'], limit: '4mb' }));
@@ -251,7 +261,15 @@ app.post('/api/auth/login', (req, res) => {
   // gets it off, and anything that is not a number falls back to the default.
   const max = Number.isFinite(configured) && configured >= 0 ? configured : 8;
   const key = throttleKey(req, username);
+  const client = clientAddress(req);
+  const peer = clientAddress({ ip: req.socket?.remoteAddress });
+  // The pair is the point: with a trusted proxy `client` is the caller and `peer`
+  // is the proxy, so a log where they differ is a proxied instance keying on the
+  // client. A log where they are equal behind a proxy means the trust setting
+  // does not cover the hop, and everyone is sharing one bucket.
+  const origin = peer && peer !== client ? `from ${client} via ${peer}` : `from ${client}`;
   if (max > 0 && tooManyAttempts(key, max)) {
+    console.log(`[auth] login throttled for "${username || ''}" ${origin}`);
     return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   }
   const db = getDb();
@@ -260,6 +278,7 @@ app.post('/api/auth/login', (req, res) => {
     // Nothing counts against a lock that is switched off — otherwise the map
     // would grow for a limit nobody enforces.
     if (max > 0) recordFailure(key);
+    console.log(`[auth] login failed for "${username || ''}" ${origin}`);
     audit({ actor: username || 'unknown', action: 'login_failed', entity: 'users', ip: req.ip });
     return res.status(401).json({ error: 'Invalid username or password' });
   }
@@ -1582,6 +1601,7 @@ try {
 const server = app.listen(PORT, HOST, () => {
   const mode = adminExists() ? 'ready' : 'awaiting first-run setup';
   console.log(`Asterisk Console v${SCHEMA_VERSION} listening on http://${HOST}:${PORT} (${mode})`);
+  console.log(`[auth] client address trust: ${TRUST_PROXY_MODE}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

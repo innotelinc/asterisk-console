@@ -56,7 +56,7 @@ async function startServer() {
     if (child.exitCode !== null) throw new Error(`server exited ${child.exitCode}\n${log}`);
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (res.ok) return { child, base: `http://127.0.0.1:${port}` };
+      if (res.ok) return { child, base: `http://127.0.0.1:${port}`, log: () => log };
     } catch {
       // not listening yet
     }
@@ -146,6 +146,21 @@ test('two clients behind one proxy are two buckets, not one shared bucket', asyn
 
   const second = await login('admin', PASSWORD, '203.0.113.9');
   assert.equal(second.status, 200, 'a different client behind the same proxy must still be able to sign in');
+});
+
+test('the startup log states the trust mode, and a failure names client and hop', async () => {
+  await login('log-probe', 'wrong', '203.0.113.44');
+  const log = server.log();
+  assert.match(
+    log,
+    /\[auth\] client address trust: loopback, linklocal, uniquelocal/,
+    'the resolved mode must be readable in the first lines of the log'
+  );
+  assert.match(
+    log,
+    /\[auth\] login failed for "log-probe" from 203\.0\.113\.44 via 127\.0\.0\.1/,
+    'client and peer must both appear, so a proxied instance is visible as such'
+  );
 });
 
 test('a made-up X-Forwarded-For prefix does not buy a fresh bucket', async () => {
