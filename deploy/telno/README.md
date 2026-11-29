@@ -411,7 +411,7 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All ten travel as patches, in order:
+The rest travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
@@ -423,6 +423,7 @@ git apply <this repo>/deploy/telno/patches/0006-scif-app-bound-domains.patch
 git apply <this repo>/deploy/telno/patches/0007-modal-focus-keeps-caret.patch
 git apply <this repo>/deploy/telno/patches/0008-release-from-customer-not-from-carrier.patch
 git apply <this repo>/deploy/telno/patches/0009-repair-a-number-row.patch
+git apply <this repo>/deploy/telno/patches/0010-image-installs-trace-arm.patch
 git apply <this repo>/deploy/telno/patches/0011-loud-undecryptable-secret.patch
 ```
 

@@ -135,16 +135,17 @@ public       /  200          /api/health  200  {"ok":true,"version":"1.0.0","nee
 The old container is removed rather than kept: the log says `Application has
 ports mapped to the host system, rolling update is not supported`, so there is no
 old image left running to fall back to. The panel deploys what is pushed to
-`innotelinc/asterisk-console:main` — the commits in this repository are local, so
-`666fa38` is the remote `main`, not the latest local commit.
+`innotelinc/asterisk-console:main`. At the time of that deploy the recent commits
+were still local, so it built `666fa38`; once they were pushed, the following two
+deploys picked up `08a2322` and `71067f7` without being asked.
 
-Two things this path does differently from the hand-edited compose, both harmless
-on this install and worth knowing before the next deploy:
+Two things this path did differently from the hand-edited compose, both harmless
+on this install:
 
 | Panel behaviour | Effect | Why it does not matter here |
 | --- | --- | --- |
-| `customDockerRunOptions` is refused (`not supported and were not applied: -v, --group-add`), so the container mounts only the `pbx-data` volume | no `/var/run/docker.sock`, no moh bind mount at `/var/lib/asterisk/moh` | Docker is reached with `PBX_DOCKER_HOST=tcp://docker-socket-proxy:2375` over the shared `coolify` network (the proxy answers Docker 29.10.1), and `MOH_PUBLISH_DIR=/data/media/moh` is inside the mounted volume — verified in the new container |
-| the app's **post-deployment command** `apk add --no-cache python3` runs as uid 1000 and ends `ERROR: Unable to open log: Permission denied` | the deploy's last log lines are red | the image already ships `/usr/bin/python3`; the command was a no-op and is now cleared (see below) |
+| the app then carried `customDockerRunOptions`, which Coolify refused (`not supported and were not applied: -v, --group-add`), so that container mounted only the `pbx-data` volume | no `/var/run/docker.sock`, no moh bind mount at `/var/lib/asterisk/moh` | Docker is reached with `PBX_DOCKER_HOST=tcp://docker-socket-proxy:2375` over the shared `coolify` network (the proxy answers Docker 29.10.1), and `MOH_PUBLISH_DIR=/data/media/moh` is inside the mounted volume — verified in the new container |
+| the app's **post-deployment command** `apk add --no-cache python3` ran as uid 1000 and ended `ERROR: Unable to open log: Permission denied` | that deploy's last log lines were red | the image already ships `/usr/bin/python3`; the command was a no-op and is now cleared (see below) |
 
 If the moh bind mount is ever wanted back for a different install (one that keeps
 `MOH_PUBLISH_DIR` on the stock path), it belongs in the app's **Persistent
@@ -196,6 +197,19 @@ carried no such line. Its log goes from `Building new image.` straight to the
 `-----` separator, a search of the stored log for `group-add` finds nothing, and
 the single hit for `custom Docker options` is this commit message in the hidden
 git line rather than a warning.
+
+### What is running now
+
+```
+container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T073804   Up (healthy)
+image      jbtpvwsy7yiq4cawc4aoqf7n:71067f7b62a8c71d55683e993c5bb1d02302071a
+mounts     …-pbx-data/_data -> /data        (the only mount)
+/            200      /api/health 200      /api/adapters 401
+```
+
+That is the third panel deploy (`gq9fe2mryan2uadlnx5bhz7u`). Commits after
+`71067f7` are documentation — this file, the telno patch list — so the instance
+runs an image older than `main` by design rather than by a failed deploy.
 
 Coolify's deployment page keeps its log only while the deploy is live — a
 finished one shows no log in the DOM. The whole log, debug lines included, is in
