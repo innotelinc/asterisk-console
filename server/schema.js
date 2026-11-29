@@ -34,6 +34,14 @@ export const NAV_GROUPS = [
     ]
   },
   {
+    id: 'fax',
+    label: 'Fax',
+    items: [
+      { entity: 'faxes', label: 'Fax inbox', icon: 'ScrollText' },
+      { entity: 'dids', label: 'Fax numbers', icon: 'Hash' }
+    ]
+  },
+  {
     id: 'applications',
     label: 'Applications',
     items: [
@@ -179,7 +187,31 @@ export const ENTITIES = {
       { key: 'description', label: 'Description', type: 'text', list: true },
       { key: 'carrier', label: 'Carrier / trunk', type: 'text', list: true },
       { key: 'country', label: 'Country', type: 'text', default: 'US' },
-      { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true }
+      { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true },
+      { key: 'fax_enabled', label: 'Takes fax', type: 'toggle', default: false, list: true, help: 'Asterisk terminates T.38 on this number and the fax lands in the inbox.' },
+      { key: 'fax_destination_kind', label: 'Fax delivery', type: 'select', options: [['webhook', 'Webhook'], ['email', 'Email']], default: 'webhook', list: true },
+      { key: 'fax_destination', label: 'Fax destination', type: 'text', list: true, help: 'A URL to POST the fax to, or an address to email it to. Empty means the inbox keeps it and reports it undelivered.' }
+    ]
+  },
+
+  // The fax inbox: a row per received fax, written before any delivery attempt so
+  // a broken destination costs a delivery rather than the fax.
+  faxes: {
+    label: 'Fax',
+    plural: 'Fax inbox',
+    icon: 'ScrollText',
+    searchable: ['did', 'from_number', 'subject'],
+    order: 'id',
+    fields: [
+      { key: 'direction', label: 'Direction', type: 'select', options: [['inbound', 'Inbound'], ['outbound', 'Outbound']], default: 'inbound', list: true },
+      { key: 'did', label: 'Number', type: 'text', list: true },
+      { key: 'from_number', label: 'From', type: 'text', list: true },
+      { key: 'pages', label: 'Pages', type: 'number', default: 1 },
+      { key: 'subject', label: 'Subject', type: 'text' },
+      { key: 'status', label: 'Status', type: 'select', options: [['pending', 'Pending'], ['delivered', 'Delivered'], ['failed', 'Failed']], default: 'pending', list: true },
+      { key: 'destination', label: 'Destination', type: 'text', list: true },
+      { key: 'delivery', label: 'Delivery detail', type: 'text' },
+      { key: 'document', label: 'Document', type: 'text', help: 'The pages as the receiver posted them (base64), kept as the inbox copy.' }
     ]
   },
 
@@ -627,6 +659,19 @@ export const SETTINGS_GROUPS = [
       { key: 'pbx_external_address', label: 'Public address for NAT', type: 'text', default: '', help: 'Set when phones or trunks reach this PBX across NAT; empty means no external address is written.' },
       { key: 'pbx_rtp_start', label: 'RTP start port', type: 'number', default: 10000 },
       { key: 'pbx_rtp_end', label: 'RTP end port', type: 'number', default: 10199 }
+    ]
+  },
+  {
+    group: 'Fax',
+    items: [
+      { key: 'fax_inbound_token', label: 'Inbound token', type: 'password', default: '', help: 'What the fax receiver presents as x-fax-token on POST /api/fax/inbound. Required: without it the endpoint refuses every request.' },
+      { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' },
+      { key: 'fax_smtp_host', label: 'SMTP host', type: 'text', default: '', help: 'Needed only for DIDs whose fax delivery is Email.' },
+      { key: 'fax_smtp_port', label: 'SMTP port', type: 'number', default: 25 },
+      { key: 'fax_smtp_secure', label: 'SMTP over TLS', type: 'toggle', default: false, help: 'Implicit TLS, as port 465 speaks. Leave off for a local relay on port 25; STARTTLS on 587 is not attempted.' },
+      { key: 'fax_smtp_user', label: 'SMTP user', type: 'text', default: '' },
+      { key: 'fax_smtp_pass', label: 'SMTP password', type: 'password', default: '' },
+      { key: 'fax_smtp_from', label: 'Fax sender address', type: 'text', default: '' }
     ]
   },
   {

@@ -218,6 +218,36 @@ docker run --rm --user root -v <data-volume>:/from:ro -v <moh-volume>:/to asteri
   sh -c 'cp -a /from/media/moh/. /to/'
 ```
 
+### Fax, received and delivered
+
+Fax used to be a separate service (Telno Faxline, its own app on `:4321` with its own database),
+and nothing in the platform linked to it — which is why a fax went to nothing. It lives here now:
+Asterisk is where T.38 actually terminates, and this console already owns the DIDs.
+
+- **DIDs → Takes fax**, with **Fax delivery** (Webhook or Email) and a **Fax destination**.
+  A number that takes fax but names no destination still records the fax, and reports it as
+  undelivered with the reason.
+- **Fax → Fax inbox** is the system of record. The row is written *before* delivery is attempted, so
+  a webhook that is down or a relay that is misconfigured costs a delivery, never the fax.
+- **Deliver again** retries a failed row once the destination or relay is fixed.
+- The receiver posts what Asterisk produced:
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/fax/inbound \
+  -H 'content-type: application/json' \
+  -H "x-fax-token: $FAX_INBOUND_TOKEN" \
+  -d '{"number":"+14155550100","from":"+14155550199","pages":2,"document":"<base64 tiff>"}'
+```
+
+It answers `201` with the stored row and the delivery result. Until `fax_inbound_token` is set in
+**Settings → Fax** the endpoint answers `401` to everyone; a signed-in operator may also post by
+session. Requests are limited by the app's 2 MB JSON cap, so send one page per request for long
+faxes.
+
+Webhook deliveries carry `x-fax-event: fax.received` and, when `fax_webhook_secret` is set,
+`x-fax-signature: sha256=…`. Email deliveries use `fax_smtp_*`: implicit TLS for port 465
+(`fax_smtp_secure`), or plain SMTP to a local relay on 25. STARTTLS on 587 is not attempted.
+
 ### 4. Plug and play
 
 ```
@@ -363,3 +393,5 @@ the `cdr_manager` records Asterisk emits at hangup. The UI was not clicked throu
   finalizes twice is stored once with its final duration.
 - FreePBX `.conf` imports, commercial modules (endpoint manager, fax pro, etc.) and PHP hook
   modules are out of scope by design.
+- Outbound fax is not part of this build. Receiving, per-number routing, the inbox and delivery are;
+  Faxline's composer and PDF document engine were not ported.

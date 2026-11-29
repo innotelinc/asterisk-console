@@ -25,6 +25,7 @@ import {
   generateConfigs, testDialplan, hostStats, startAmi, restartAmi, getAmiState, amiConfigured,
   reloadMusicOnHold, testAmiConnection
 } from './asterisk.js';
+import { recordInboundFax, deliverFax } from './fax.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -178,7 +179,10 @@ function destinationCatalog() {
 // ---------------------------------------------------------------------------
 // Auth
 // ---------------------------------------------------------------------------
-const PUBLIC_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/setup', '/api/health'];
+// /api/fax/inbound is public because a fax receiver has no session: it presents
+// the inbound token in x-fax-token, and the route refuses everything when none
+// is configured.
+const PUBLIC_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/setup', '/api/health', '/api/fax/inbound'];
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, version: SCHEMA_VERSION, needsSetup: !adminExists() });
@@ -640,6 +644,66 @@ app.post('/api/setup/ami-test', requireRole('admin'), async (req, res) => {
     secret: String(secret || '')
   });
   res.json(result);
+});
+
+// ---------------------------------------------------------------------------
+// Fax: the receiver posts here, the inbox records the fax, delivery follows.
+// ---------------------------------------------------------------------------
+app.post('/api/fax/inbound', async (req, res, next) => {
+  try {
+    const expected = String(getSetting('fax_inbound_token', '') || '');
+    const presented = String(req.headers['x-fax-token'] || req.body?.token || '');
+    const bySession = Boolean(req.session && hasRole(req.session, 'operator'));
+    if (!bySession) {
+      if (!expected) {
+        return res.status(401).json({ error: 'Set a fax inbound token in Settings → Fax before a receiver posts here.' });
+      }
+      if (presented !== expected) return res.status(401).json({ error: 'Bad fax inbound token' });
+    }
+    const body = req.body || {};
+    const fax = recordInboundFax({
+      number: body.number || body.did,
+      from: body.from || body.from_number,
+      pages: body.pages,
+      subject: body.subject,
+      document: body.document
+    });
+    // The row is written first, so a destination that is down costs a delivery,
+    // not the fax itself.
+    const delivery = await deliverFax(fax.id);
+    audit({
+      actor: bySession ? req.session.username : 'fax-receiver',
+      action: 'fax_received',
+      entity: 'faxes',
+      entityId: fax.id,
+      detail: JSON.stringify(delivery),
+      ip: req.ip
+    });
+    res.status(201).json({
+      fax: getDb().prepare('SELECT * FROM faxes WHERE id = ?').get(fax.id),
+      delivery
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Retry a delivery after the destination or relay has been fixed. */
+app.post('/api/fax/:id/deliver', requireRole('operator'), async (req, res, next) => {
+  try {
+    const delivery = await deliverFax(Number(req.params.id));
+    audit({
+      actor: req.session.username,
+      action: 'fax_redelivered',
+      entity: 'faxes',
+      entityId: Number(req.params.id),
+      detail: JSON.stringify(delivery),
+      ip: req.ip
+    });
+    res.json({ delivery });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ---------------------------------------------------------------------------
