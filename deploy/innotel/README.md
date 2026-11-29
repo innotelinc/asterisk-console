@@ -164,8 +164,8 @@ General page no longer carries either setting:
 | `customDockerRunOptions` | the moh bind mount plus `-v /var/run/docker.sock:… --group-add …` | empty |
 
 The redeploy after the first of those — deployment `2g9htbt7o2av69btouati7zx`,
-deploying commit `08a2322` (this repository's `main`) — took **21s** and finished
-clean. Its visible log runs to the end without a post-deployment step:
+deploying commit `08a2322` (then this repository's `main`) — took **21s** and
+finished clean. Its visible log runs to the end without a post-deployment step:
 
 ```
 Starting deployment of innotelinc/asterisk-console:main to i2-local.
