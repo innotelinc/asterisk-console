@@ -13,7 +13,7 @@ the host:
 ```
 container  telno            image telno:2026-11-29-p0011b-loud-secret   healthy
 compose    /opt/telno/docker-compose.yml    (project telno, host networking)
-tree       /opt/telno-src at 9f0dbd2        368a013 plus these patches, dialog included
+tree       /opt/telno-src at efb49a0        368a013 plus these patches, dialog included
 health     /api/healthz 200                /data holds the legacy database and faxes
 ```
 
@@ -465,7 +465,7 @@ git apply <this repo>/deploy/telno/patches/0011-loud-undecryptable-secret.patch
 There is no `0012`. The file left uncommitted in `/opt/telno-src` on 2026-11-29
 was the dialog half of 0008 — the same hunks 0008 already carries — so a second
 patch would only be a duplicate that `git apply` refuses. It was committed in
-that tree instead (`9f0dbd2`), and two stray `Softphone.jsx.bak-*` files were
+that tree instead (`efb49a0`), and two stray `Softphone.jsx.bak-*` files were
 removed with it.
 
 ### Releasing a number, and deleting it at the carrier
@@ -488,7 +488,7 @@ with a **Held by** row saying which of the two has happened.
 That dialog half of 0008 was applied to `/opt/telno-src` by `7cbc62a` along with
 the server routes, but the commit took only the server files; the `web/src` half
 stayed in the working tree until 2026-11-29, when it was committed there as
-`9f0dbd2`. The tree is now clean, and re-applying 0008 to it fails on hunks that
+`efb49a0`. The tree is now clean, and re-applying 0008 to it fails on hunks that
 are already present — expected, not a bad patch.
 
 ### A number row with the wrong digits
