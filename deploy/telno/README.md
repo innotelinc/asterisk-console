@@ -339,6 +339,52 @@ curl -s http://127.0.0.1:8080/provision/terminal/805E0C370B51.xml | grep -A4 '<s
 Fetching a profile rotates that device's check-in token; it never changes the
 line's secret, so a handset already registered keeps working.
 
+### Numbers: typed in, or pulled from the carrier
+
+Numbers can still be entered by hand — that path is unchanged, and the app never
+needs a carrier to work. What was missing is the other direction: a DID bought in
+the VoIP.ms portal, or bought before the platform was pointed at the carrier,
+existed there and nowhere in the `numbers` table, so it could not be routed,
+billed or released from the console. `GET /provider/voipms/inventory` has always
+reported those as `unknownLocally`; it now has a companion that records them.
+
+```bash
+# Requires the VoIP.ms API username/password to be set on the platform.
+curl -s -X POST https://telno.innotel.site/provider/voipms/inventory/import \
+  -H "authorization: Bearer $TELNO_TOKEN"
+# { "held": 4, "imported": 3, "numbers": ["+1..."], "skipped": 1, ... }
+```
+
+It is idempotent: a number already present is skipped and left exactly as it is,
+including one an operator typed in by hand. No rental charge is recorded for the
+imported rows — that rent was incurred outside this ledger — so billing starts
+with the next sweep. Safe to run from a timer if the carrier is where numbers are
+actually bought.
+
+### Device console logins
+
+A device record can now hold the login for the device's own web console, so it is
+found against the hardware instead of in someone's notes. The password is stored
+but never returned: reads report `consoleUser` and `hasConsolePass`.
+
+```bash
+curl -s -X PATCH https://telno.innotel.site/estate/devices/<id> \
+  -H "authorization: Bearer $TELNO_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"consoleUser":"admin","consolePass":"<the password on the device>"}'
+```
+
+Both changes travel as patches, in order:
+
+```bash
+cd /opt/telno-src
+git apply <this repo>/deploy/telno/patches/0002-device-console-login.patch
+git apply <this repo>/deploy/telno/patches/0003-import-purchased-dids.patch
+```
+
+The 0002 patch adds the two columns to `devices` in place (`ALTER TABLE`), so an
+existing estate keeps its rows; nothing else needs migrating.
+
 ## 6. Rollback
 
 Any time before the volumes are deleted:
