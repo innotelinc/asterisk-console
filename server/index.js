@@ -299,7 +299,7 @@ function asteriskOnlyReason(engine) {
     case 'cantus':
       return 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.';
     case 'both':
-      return `Asterisk-only: ${engine.label.toLowerCase()} — a split voice plane is not something to write configuration into. ${engine.detail}`;
+      return 'Asterisk-only: Asterisk and Cantus are both running, so there is no single voice plane to write configuration into. Stop one engine first.';
     case 'none':
       return `Asterisk-only, and nothing is running: ${engine.detail}`;
     default:

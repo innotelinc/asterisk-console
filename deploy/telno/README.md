@@ -330,6 +330,33 @@ With `CANTUS_ENABLED=true` and an edge set, it gains
 `<bridged-to>cantus://…:7443</bridged-to>` and flips `<fax>` to
 `unsupported-on-cantus`. The compat file's `P47` follows the same rule.
 
+### Vendor configs a stock phone parses
+
+`telno` (JSON) and `terminal` (our XML) are the profiles this platform writes;
+a stock handset parses neither. Two vendor serializers exist for exactly that,
+chosen per device and never served unless asked for by name:
+
+| `format` | File | What it carries |
+| --- | --- | --- |
+| `yealink` | `.cfg` | `account.1.*` (user, auth name, password, `sip_server.1.address` and `.port`) plus `device.checkin.url` / `.token` / `.interval` |
+| `grandstream` | `.xml` | the `<gs_provision>` document: `P35`/`P3`/`P47`/`P40` for the line, `P140`/`P141`/`P142` for the check-in |
+| `compat` | `.xml` | the same Grandstream document, under its older name |
+
+Both are reachable two ways, with the same MAC rule — an unknown MAC is a 404,
+so extensions cannot be enumerated:
+
+```bash
+# The console, per device
+curl -X GET 'https://telno.innotel.site/api/estate/devices/<id>/provisioning?format=yealink'
+# The phone itself, at boot, with no session
+curl -i http://192.168.1.53:8080/provision/yealink/c074ad3ed820.cfg
+```
+
+The check-in token in the file is the only copy: fetching the config rotates it,
+so the file a phone already downloaded stops working when a new one is issued.
+`POST /api/devices/heartbeat` with `x-device-token: dv_…` is what moves
+`last_seen_at`; nothing else fakes liveness.
+
 Confirm what a handset would actually pull:
 
 ```bash
@@ -384,13 +411,14 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All three travel as patches, in order:
+All four travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
 git apply <this repo>/deploy/telno/patches/0002-device-console-login.patch
 git apply <this repo>/deploy/telno/patches/0003-import-purchased-dids.patch
 git apply <this repo>/deploy/telno/patches/0004-estate-console-login-ui.patch
+git apply <this repo>/deploy/telno/patches/0005-vendor-provisioning-configs.patch
 ```
 
 The 0002 patch adds the two columns to `devices` in place (`ALTER TABLE`), so an
