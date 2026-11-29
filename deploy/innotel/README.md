@@ -77,9 +77,18 @@ curl -s -o /dev/null -w '%{http_code}\n' https://pbx.innotel.site/api/adapters
 Nothing on the edge puts the block back on its own: `npm-auth-headers.sh` only
 rewrites hosts listed in `/etc/npm-auth-headers.list` (165), and
 `login-proxy-probe.sh` watches `pbx.telno.services`, not this host. Forcing
-`npm-hsts-emit.service` left the vhost unchanged. The Authentik provider "Innotel PBX Console
-NPM Forward Auth" and its outpost container are still there, just unused by this
-vhost. Port 8097 stays restricted on i2 by `pbx-8097-restrict.service`.
+`npm-hsts-emit.service` left the vhost unchanged. Port 8097 stays restricted on
+i2 by `pbx-8097-restrict.service`.
+
+The Authentik side was tidied the same day: provider 73 "Innotel PBX Console NPM
+Forward Auth", its application `innotel-pbx-console`, the "PBX Console Outpost"
+outpost instance and the `authentik-pbx-outpost` container on the edge are all
+gone. Their descriptions were exported first to
+`/root/pbx-authentik-tidy-20261129T065003Z.json` on i2; putting them back means
+re-creating the same fields (or a blueprint), not replaying that file. The
+outpost token carried by such a container cannot delete anything — it is a
+service account with no rights — so the deletion was done with
+`ak shell` in `auth-authentik-server-1` on i2.
 
 Its database holds its own admin, and that admin's password is not the one used
 locally. There is deliberately no HTTP route that resets a password without the
@@ -92,3 +101,21 @@ docker exec <its container> node server/set-password.js admin '<new password>'
 `npm run set-password -- admin '<new password>'` does the same from a checkout with
 `DATA_DIR` pointing at that database. Nothing in this repository can do it from
 outside that host.
+
+## Where the edge and the Coolify panel actually are
+
+Neither answers on the address it looks like it owns — both are incus containers,
+so there is no SSH user to ask for:
+
+| Thing | Really is | Reach it with |
+| --- | --- | --- |
+| Cerulean edge, `192.168.1.71` | incus container **`proxy`** on i4 (`192.168.1.54`) | `incus exec proxy -- …` from i4 |
+| Coolify panel, `http://192.168.1.85:8000` | incus container **`coolify`** on i5 (`192.168.1.55`) | `incus exec coolify -- …`, or the panel with the `admin@innotel.us` account |
+
+Both run Docker inside, so `docker exec`/`docker cp` reach `cerulean-npm`,
+`cerulean-vault` and `coolify`, `coolify-db` from their host. The panel holds this
+console as application **38**, `asterisk-console`, uuid
+`jbtpvwsy7yiq4cawc4aoqf7n`, fqdn `https://pbx.innotel.site`, repo
+`innotelinc/asterisk-console`, and its page renders with a Deploy button — so a
+console deploy is now the panel's normal path (or an API token minted under
+Keys & Tokens) instead of editing the generated `docker-compose.yaml` by hand.
