@@ -589,6 +589,33 @@ export const SETTINGS_GROUPS = [
     ]
   },
   {
+    group: 'Engine',
+    items: [
+      {
+        key: 'pbx_engine_kind',
+        label: 'Voice engine',
+        type: 'select',
+        options: [['asterisk', 'Asterisk'], ['cantus', 'Cantus']],
+        default: 'asterisk',
+        help: 'The engine this switch runs. Start it from the voice engine step, which stops the other one; only one answers for these extensions.'
+      },
+      {
+        key: 'cantus_port',
+        label: 'Cantus port',
+        type: 'number',
+        default: 7443,
+        help: 'The single port Cantus answers on, over both UDP and TCP, and the port a device profile names as its Cantus endpoint.'
+      },
+      {
+        key: 'cantus_secret',
+        label: 'Cantus secret',
+        type: 'password',
+        default: '',
+        help: 'Shared by the relay and the node. Generated on the first start when empty, so set one only to match a Cantus you already run.'
+      }
+    ]
+  },
+  {
     group: 'Asterisk',
     items: [
       { key: 'ami_host', label: 'AMI host', type: 'text', default: '' },

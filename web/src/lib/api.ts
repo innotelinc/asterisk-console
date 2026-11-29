@@ -15,7 +15,19 @@ export type SetupState = {
 /** An Asterisk line the console can install, with its upstream release and support date. */
 export type EngineVersion = { id: string; label: string; image: string; release: string; support: string; recommended?: boolean };
 /** Docker reachability, the engine container if one exists, and install progress. */
+/** Which engine the switch runs, and the containers it started for it. */
+export type EngineChoice = 'asterisk' | 'cantus';
 export type EngineState = {
+  kind: EngineChoice;
+  engines: { id: EngineChoice; label: string; blurb: string }[];
+  cantus: {
+    image: string;
+    port: number;
+    config: string;
+    secretSet: boolean;
+    containers: { role: string; name: string; running: boolean; status: string; image: string }[];
+    error: string | null;
+  };
   docker: { available: boolean; socket: string; error: string | null };
   versions: EngineVersion[];
   installed: { id: string; version: string; image: string; running: boolean; status: string; startedAt: string | null } | null;
@@ -98,9 +110,9 @@ export const api = {
   testAmi: (body: { host: string; port: number | string; user: string; secret: string }) =>
     request<{ ok: boolean; error?: string }>('/api/setup/ami-test', { method: 'POST', body }),
   engineState: () => request<EngineState>('/api/setup/engine'),
-  installEngine: (version: string) =>
+  installEngine: (version: string, engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string; command?: string; compose?: string }>(
-      '/api/setup/engine/install', { method: 'POST', body: { version } }
+      '/api/setup/engine/install', { method: 'POST', body: { version, engine } }
     ),
   engineCommand: (version: string) => request<EngineCommand>(`/api/setup/engine/command?version=${encodeURIComponent(version)}`),
   // The from-source build for a line, when the rolling registry tag is behind.

@@ -27,7 +27,8 @@ import {
 } from './asterisk.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
-  engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER
+  engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
+  ENGINES, engineKind, startCantusInstall, cantusCommand, cantusCompose
 } from './pbx-engine.js';
 import {
   aiInfo, aiConfigured, buildRecording, buildJingle, transcribe, saveMedia, mediaPath, slugify,
@@ -597,18 +598,40 @@ app.get('/api/setup/engine', requireRole('admin'), async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Two engines, one voice plane: the console starts whichever is chosen and stops
+// the other, so a switch is never answered by both at once.
 app.post('/api/setup/engine/install', requireRole('admin'), (req, res) => {
+  const engine = String(req.body?.engine || engineKind());
+  if (!ENGINES.some((e) => e.id === engine)) {
+    return res.status(400).json({ error: `Unknown engine "${engine}"`, engines: ENGINES });
+  }
   const version = String(req.body?.version || '');
+
+  if (engine === 'cantus') {
+    const result = startCantusInstall();
+    if (!result.started) {
+      return res.status(409).json({
+        ...result,
+        engines: ENGINES,
+        command: result.command || cantusCommand(),
+        compose: result.compose || cantusCompose()
+      });
+    }
+    audit({ actor: req.session.username, action: 'engine_install', entity: 'settings', detail: { engine, container: 'cantus' }, ip: req.ip });
+    return res.status(202).json(result);
+  }
+
   const result = startEngineInstall(version);
   if (!result.started) {
     return res.status(result.needsDocker ? 409 : 400).json({
       ...result,
+      engines: ENGINES,
       versions: ENGINE_VERSIONS,
       command: engineVersion(version) ? engineCommand(version) : null,
       compose: engineVersion(version) ? engineCompose(version) : null
     });
   }
-  audit({ actor: req.session.username, action: 'engine_install', entity: 'settings', detail: { version, container: ENGINE_CONTAINER }, ip: req.ip });
+  audit({ actor: req.session.username, action: 'engine_install', entity: 'settings', detail: { engine, version, container: ENGINE_CONTAINER }, ip: req.ip });
   res.status(202).json(result);
 });
 

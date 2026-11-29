@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, type EngineCommand, type EngineState, type SetupState } from '../lib/api';
+import { api, type EngineChoice, type EngineCommand, type EngineState, type SetupState } from '../lib/api';
 import { Icon, Spinner, useToast } from '../lib/ui';
 
 /**
@@ -67,6 +67,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  */
 function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string; port: string; user: string }) => void }) {
   const [engine, setEngine] = useState<EngineState | null>(null);
+  const [kind, setKind] = useState<EngineChoice>('asterisk');
   const [version, setVersion] = useState('22');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -79,6 +80,7 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
     try {
       const next = await api.engineState();
       setEngine(next);
+      if (next.kind) setKind(next.kind);
       if (next.install.phase === 'done' && next.settings.ami_host) {
         onInstalled({ host: next.settings.ami_host, port: next.settings.ami_port || '5038', user: next.settings.ami_user });
       }
@@ -102,10 +104,15 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
     setBusy(true);
     try {
       if (engine && !engine.docker.available) {
+        if (kind === 'cantus') {
+          const result = await api.installEngine('', 'cantus');
+          if (result.command) setFallback({ version: 'cantus', command: result.command, compose: result.compose || '' });
+          return;
+        }
         setFallback(await api.engineCommand(version));
         return;
       }
-      await api.installEngine(version);
+      await api.installEngine(version, kind);
       await load();
     } catch (err: any) {
       setError(err.message || 'The install could not start');
@@ -143,10 +150,66 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
       <div className="alert info">
         <Icon name="Download" size={15} />
         <div>
-          The console can install Asterisk itself: it pulls the image for the version you pick, writes the AMI
-          account and a base configuration, and starts one container. Nothing else on the host is touched.
+          The console starts the engine you choose, one at a time: choosing Cantus stops Asterisk and the other way
+          round, because two engines answering for the same extensions is worse than either alone. Nothing else on
+          the host is touched.
         </div>
       </div>
+
+      <div className="form-grid">
+        <Field label="Voice engine" hint="Which engine this switch runs. The other one is stopped when you start it.">
+          <div className="row" style={{ gap: 8 }}>
+            {(engine?.engines || [{ id: 'asterisk' as const, label: 'Asterisk', blurb: '' }, { id: 'cantus' as const, label: 'Cantus', blurb: '' }])
+              .map((choice) => (
+                <button
+                  key={choice.id}
+                  className={`btn${kind === choice.id ? ' primary' : ''}`}
+                  type="button"
+                  onClick={() => setKind(choice.id)}
+                  disabled={running}
+                >
+                  {choice.label}
+                </button>
+              ))}
+          </div>
+        </Field>
+      </div>
+      <div className="tiny faint">{(engine?.engines || []).find((choice) => choice.id === kind)?.blurb}</div>
+
+      {kind === 'cantus' && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div className="form-grid">
+            <Field
+              label="Cantus image"
+              hint={`Started as a relay and a node from ${engine?.cantus?.image || 'ghcr.io/innotelinc/cantus:main'}.`}
+            >
+              <div className="mono tiny">{engine?.cantus?.image || 'ghcr.io/innotelinc/cantus:main'}</div>
+            </Field>
+            <Field label="Endpoint port" hint="UDP and TCP, published on the host: what a device profile names as its Cantus endpoint.">
+              <div className="mono tiny">{engine?.cantus?.port ?? 7443}/udp + tcp</div>
+            </Field>
+            <Field label="Start" hint="Asterisk is stopped first. Routes stay in Cantus; the console does not write them.">
+              <button className="btn primary" type="button" onClick={install} disabled={busy || running || !engine}>
+                {running ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Play" size={15} />}
+                {engine?.kind === 'cantus' ? 'Restart Cantus' : 'Switch to Cantus'}
+              </button>
+            </Field>
+          </div>
+          {(engine?.cantus?.containers || []).length > 0 && (
+            <div className="tiny">
+              {(engine?.cantus?.containers || []).map((c) => (
+                <div key={c.role}>
+                  <span className="mono">{c.name}</span> ({c.role}) is {c.running ? 'running' : c.status}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="tiny faint">
+            Cantus keeps its own routes and trunks, so this console starts it and reports it rather than generating
+            configuration for it. Asterisk stays the default precisely because the console can write and reload it.
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="alert error">
@@ -155,6 +218,7 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
         </div>
       )}
 
+      {kind === 'asterisk' && (
       <div className="form-grid">
         <Field
           label="Asterisk version"
@@ -173,12 +237,13 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
             {busy || running
               ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
               : <Icon name="Download" size={15} />}
-            {engine?.installed ? 'Reinstall this version' : 'Install Asterisk'}
+            {engine?.installed ? 'Reinstall this version' : 'Start Asterisk'}
           </button>
         </Field>
       </div>
+      )}
 
-      {chosen && (
+      {kind === 'asterisk' && chosen && (
         <details onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) loadBuild(); }}>
           <summary className="tiny muted" style={{ cursor: 'pointer' }}>
             Build Asterisk {chosen.release} from source (when the registry tag is behind)
@@ -246,7 +311,7 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
         </div>
       )}
 
-      {engine?.installed && (
+      {kind === 'asterisk' && engine?.installed && (
         <div className="alert info">
           <Icon name="CircleCheck" size={15} />
           <div>

@@ -240,8 +240,7 @@ async function consoleNetwork() {
  * files "apply to disk" writes. When the console is not containerized its data
  * directory already is a host path.
  */
-async function dataMountBase() {
-  const dir = engineDir();
+async function dataMountBase(dir = engineDir()) {
   try {
     const self = await docker('GET', `/containers/${os.hostname()}/json`);
     const mount = (self.json?.Mounts || [])
@@ -458,6 +457,11 @@ export function startEngineInstall(version) {
       ensureManagerSecret(cfg);
 
       installState = { ...installState, phase: 'starting', message: 'Starting the Asterisk container…' };
+      // One engine owns the voice plane at a time: switching here stops Cantus.
+      const stoppedCantus = await stopCantusContainers();
+      if (stoppedCantus.length) {
+        installState = { ...installState, message: `Stopped ${stoppedCantus.join(' and ')}; starting Asterisk…` };
+      }
       const existing = await findContainer();
       if (existing) {
         await docker('POST', `/containers/${existing.Id}/stop?t=10`).catch(() => {});
@@ -505,6 +509,7 @@ export function startEngineInstall(version) {
       setSetting('ast_config_dir', engineDir());
       setSetting('pbx_engine', 'installed');
       setSetting('pbx_engine_version', chosen.id);
+      setSetting('pbx_engine_kind', 'asterisk');
 
       if (!ami.ok) throw new Error(`Asterisk started but AMI did not answer: ${ami.error}`);
 
@@ -539,13 +544,22 @@ export function startEngineInstall(version) {
   return { started: true };
 }
 
-/** What the wizard shows: Docker availability, the running engine, progress. */
+/** What the wizard shows: the chosen engine, Docker availability, what is running. */
 export async function engineStatus() {
-  const cfg = settingsForEngine();
   const status = {
+    kind: engineKind(),
+    engines: ENGINES,
     docker: { available: dockerAvailable(), socket: dockerEndpointLabel(), error: null },
     versions: ENGINE_VERSIONS,
     installed: null,
+    cantus: {
+      image: cantusImage(),
+      port: cantusPort(),
+      config: cantusDir(),
+      secretSet: Boolean(getSetting('cantus_secret', '')),
+      containers: [],
+      error: null
+    },
     install: installState,
     settings: {
       ami_host: getSetting('ami_host', ''),
@@ -580,6 +594,11 @@ export async function engineStatus() {
     }
   } catch (err) {
     status.docker.error = err.message;
+  }
+  try {
+    status.cantus.containers = await cantusContainers();
+  } catch (err) {
+    status.cantus.error = err.message;
   }
   return status;
 }
@@ -656,6 +675,304 @@ export function engineCompose(version) {
     `      - \${PBX_DIR:-/data/pbx}/lib:/var/lib/asterisk`,
     `      - \${PBX_DIR:-/data/pbx}/spool:/var/spool/asterisk`,
     `      - \${PBX_DIR:-/data/pbx}/log:/var/log/asterisk`,
+    ''
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Engine choice: the switch runs Asterisk or Cantus, one at a time.
+//
+// This console can only drive Asterisk — it generates dialplan, reloads modules
+// and reads events over AMI. Cantus keeps its routes on its own side, so the
+// console's job for it is narrower and honest: start the relay and one node,
+// publish the single endpoint port, record the choice, and show what is running.
+// Choosing Cantus stops the Asterisk container first, because two engines
+// answering for the same extensions is a worse failure than either one alone.
+// ---------------------------------------------------------------------------
+
+export const ENGINES = [
+  {
+    id: 'asterisk',
+    label: 'Asterisk',
+    blurb: 'PJSIP, dialplan and AMI. The console writes this engine\'s configuration and reloads it.'
+  },
+  {
+    id: 'cantus',
+    label: 'Cantus',
+    blurb: 'One endpoint port (7443). Routes stay in Cantus; the console starts it and reports it.'
+  }
+];
+
+/** Which engine this switch is set to run. Asterisk is the default. */
+export function engineKind() {
+  return getSetting('pbx_engine_kind', 'asterisk') === 'cantus' ? 'cantus' : 'asterisk';
+}
+
+const CANTUS_CONTAINERS = {
+  relay: 'asterisk-console-cantus-relay',
+  node: 'asterisk-console-cantus-node'
+};
+/** The name the node dials: the relay's alias on the console's network. */
+const CANTUS_ALIAS = 'cantus';
+const CANTUS_IMAGE_DEFAULT = 'ghcr.io/innotelinc/cantus:main';
+
+export function cantusImage() {
+  return process.env.CANTUS_IMAGE || CANTUS_IMAGE_DEFAULT;
+}
+
+export function cantusPort() {
+  return Number(getSetting('cantus_port', '7443')) || 7443;
+}
+
+/** The shared secret, generated once and kept: both containers must agree. */
+export function cantusSecret() {
+  const existing = getSetting('cantus_secret', '');
+  if (existing) return existing;
+  const secret = randomBytes(24).toString('hex');
+  setSetting('cantus_secret', secret);
+  return secret;
+}
+
+/** Where the relay and node configuration files live. */
+export function cantusDir() {
+  return join(DATA_DIR, 'cantus');
+}
+
+/**
+ * Write the two configuration files Cantus reads.
+ *
+ * The relay owns the published port; the node dials it over the console's
+ * network. `relayHost` is that dial address, which differs only when the
+ * console is not containerised and the relay is reached over loopback.
+ */
+export function writeCantusConfig({ relayHost = CANTUS_ALIAS } = {}) {
+  mkdirSync(cantusDir(), { recursive: true });
+  const port = cantusPort();
+  const relay = { bind: `0.0.0.0:${port}`, stats: 60 };
+  const node = {
+    id: getSetting('pbx_name', '') || 'switch',
+    bind: `0.0.0.0:${port}`,
+    relay: `${relayHost}:${port}`,
+    stats: 60
+  };
+  writeFileSync(join(cantusDir(), 'relay.json'), `${JSON.stringify(relay, null, 2)}\n`, 'utf8');
+  writeFileSync(join(cantusDir(), 'node.json'), `${JSON.stringify(node, null, 2)}\n`, 'utf8');
+  return ['relay.json', 'node.json'];
+}
+
+async function findNamedContainer(name) {
+  const filters = encodeURIComponent(JSON.stringify({ name: [`^/${name}$`] }));
+  const res = await docker('GET', `/containers/json?all=1&filters=${filters}`);
+  return (res.json || []).find((c) => (c.Names || []).includes(`/${name}`)) || null;
+}
+
+async function removeContainer(name) {
+  const existing = await findNamedContainer(name);
+  if (!existing) return false;
+  await docker('POST', `/containers/${existing.Id}/stop?t=10`).catch(() => {});
+  await docker('DELETE', `/containers/${existing.Id}?force=1`).catch(() => {});
+  return true;
+}
+
+/** Stop and remove both Cantus containers. Returns the names that were there. */
+async function stopCantusContainers() {
+  const stopped = [];
+  for (const name of Object.values(CANTUS_CONTAINERS)) {
+    if (await removeContainer(name).catch(() => false)) stopped.push(name);
+  }
+  return stopped;
+}
+
+/** The state of each Cantus container, or `missing` when it was never made. */
+async function cantusContainers() {
+  const out = [];
+  for (const [role, name] of Object.entries(CANTUS_CONTAINERS)) {
+    const found = await findNamedContainer(name);
+    out.push({
+      role,
+      name,
+      running: found?.State === 'running',
+      status: found?.Status || found?.State || 'missing',
+      image: found?.Image || ''
+    });
+  }
+  return out;
+}
+
+function cantusMount(base) {
+  return base.kind === 'volume'
+    ? { Type: 'volume', Source: base.name, Target: '/config', VolumeOptions: base.subpath ? { Subpath: base.subpath } : {} }
+    : { Type: 'bind', Source: base.base, Target: '/config' };
+}
+
+/**
+ * Start Cantus: relay first, then the node that dials it.
+ *
+ * The relay answers on 7443 over both UDP and TCP, which is the port a profile
+ * names as its Cantus endpoint. Only after it is up does the node start, so the
+ * node's first dial does not decide whether the switch works.
+ */
+export function startCantusInstall() {
+  if (installRunning) return { started: true, alreadyRunning: true };
+  if (!dockerAvailable()) {
+    // Write what can be written so the printed command has files to mount, but
+    // never fail the request over a data directory this console cannot reach.
+    try { writeCantusConfig(); } catch {}
+    return {
+      started: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}. Run the generated command on the host, or give the console a Docker socket or proxy.`,
+      command: cantusCommand(),
+      compose: cantusCompose()
+    };
+  }
+
+  const image = cantusImage();
+  installState = { phase: 'pulling', message: `Pulling ${image}…`, error: null, startedAt: new Date().toISOString(), finishedAt: null };
+
+  installRunning = (async () => {
+    try {
+      const split = image.lastIndexOf(':');
+      const repo = split > image.lastIndexOf('/') ? image.slice(0, split) : image;
+      const tag = split > image.lastIndexOf('/') ? image.slice(split + 1) : 'latest';
+      await pullImage(repo, tag, (status) => {
+        if (status && status !== 'Downloading') {
+          installState = { ...installState, message: `${status} ${image}` };
+        }
+      });
+
+      installState = { ...installState, phase: 'configuring', message: 'Writing relay.json and node.json…' };
+      const network = await consoleNetwork();
+      const written = writeCantusConfig({ relayHost: network ? CANTUS_ALIAS : '127.0.0.1' });
+      const secret = cantusSecret();
+      const port = cantusPort();
+
+      installState = { ...installState, phase: 'starting', message: 'Stopping the other engine and starting Cantus…' };
+      await stopCantusContainers();
+      // Only one engine at a time: Asterisk would otherwise keep answering SIP.
+      const pbx = await findContainer().catch(() => null);
+      if (pbx) {
+        await docker('POST', `/containers/${pbx.Id}/stop?t=10`).catch(() => {});
+      }
+
+      const base = await dataMountBase(cantusDir());
+      const mounts = [cantusMount(base)];
+      const labels = { 'com.asterisk-console.engine': 'cantus' };
+      const make = (name, cmd, ports, alias) => ({
+        Image: image,
+        Cmd: cmd,
+        Env: [`CANTUS_SECRET=${secret}`],
+        Labels: labels,
+        ExposedPorts: Object.fromEntries(Object.keys(ports).map((p) => [p, {}])),
+        HostConfig: {
+          RestartPolicy: { Name: 'unless-stopped' },
+          Mounts: mounts,
+          PortBindings: ports,
+          ...(network ? { NetworkMode: network } : {})
+        },
+        ...(network
+          ? { NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: alias ? [alias] : [] } } } }
+          : {})
+      });
+
+      // The endpoint port is what a device dials from the LAN, so the relay always
+      // publishes it. The node reaches the relay by name and must not publish it
+      // again — two containers on one host port is a start failure, not a route.
+      const published = { [`${port}/udp`]: [{ HostPort: String(port) }], [`${port}/tcp`]: [{ HostPort: String(port) }] };
+
+      const relay = await docker('POST', `/containers/create?name=${CANTUS_CONTAINERS.relay}`, {
+        body: make(CANTUS_CONTAINERS.relay, ['relay', '--config', '/config/relay.json'], published, CANTUS_ALIAS)
+      });
+      await docker('POST', `/containers/${relay.json.Id}/start`);
+
+      // A node needs the relay's network to dial it; without one it would dial
+      // loopback and find nothing, so it is only started when there is a network.
+      if (network) {
+        const node = await docker('POST', `/containers/create?name=${CANTUS_CONTAINERS.node}`, {
+          body: make(CANTUS_CONTAINERS.node, ['node', '--config', '/config/node.json'], {}, null)
+        });
+        await docker('POST', `/containers/${node.json.Id}/start`);
+      }
+      await sleep(1500);
+
+      const states = await cantusContainers();
+      const down = states.filter((c) => !c.running && c.status !== 'missing');
+      setSetting('pbx_engine_kind', 'cantus');
+      setSetting('pbx_engine', 'cantus');
+      if (down.length) {
+        throw new Error(`Cantus started but ${down.map((c) => `${c.role} is ${c.status}`).join(', ')}.`);
+      }
+
+      installState = {
+        phase: 'done',
+        message: `Cantus is running: ${network ? 'relay and node' : 'relay'} on ${port}/udp+tcp. Wrote ${written.join(' and ')}. Asterisk has been stopped.${network ? '' : ' No container network is shared with this console, so no node was started.'}`,
+        error: null,
+        startedAt: installState.startedAt,
+        finishedAt: new Date().toISOString()
+      };
+    } catch (err) {
+      installState = {
+        phase: 'error',
+        message: installState.message,
+        error: err.message,
+        startedAt: installState.startedAt,
+        finishedAt: new Date().toISOString()
+      };
+    } finally {
+      installRunning = null;
+    }
+  })();
+
+  return { started: true };
+}
+
+/** The `docker run` pair an operator can paste when the console has no socket. */
+export function cantusCommand() {
+  const port = cantusPort();
+  return [
+    '# Cantus as this switch runs it: a relay that owns the endpoint port and one',
+    '# node that dials it. Both containers need the same CANTUS_SECRET.',
+    'CANTUS_DIR=/data/cantus',
+    'CANTUS_SECRET=<the secret in Settings → Engine>',
+    `docker run -d --name ${CANTUS_CONTAINERS.relay} --restart unless-stopped \\`,
+    '  -e CANTUS_SECRET="$CANTUS_SECRET" \\',
+    '  -v "$CANTUS_DIR":/config \\',
+    `  -p ${port}:${port}/udp -p ${port}:${port}/tcp \\`,
+    `  ${cantusImage()} relay --config /config/relay.json`,
+    `docker run -d --name ${CANTUS_CONTAINERS.node} --restart unless-stopped \\`,
+    '  -e CANTUS_SECRET="$CANTUS_SECRET" \\',
+    '  -v "$CANTUS_DIR":/config \\',
+    `  ${cantusImage()} node --config /config/node.json`
+  ].join('\n');
+}
+
+/** The same two containers as a compose file. */
+export function cantusCompose() {
+  const port = cantusPort();
+  return [
+    '# Cantus installed by Asterisk Console.',
+    'services:',
+    '  relay:',
+    `    image: ${cantusImage()}`,
+    `    container_name: ${CANTUS_CONTAINERS.relay}`,
+    '    restart: unless-stopped',
+    '    command: ["relay", "--config", "/config/relay.json"]',
+    '    environment:',
+    '      CANTUS_SECRET: ${CANTUS_SECRET:?set it in Settings → Engine}',
+    '    ports:',
+    `      - "${port}:${port}/udp"`,
+    `      - "${port}:${port}/tcp"`,
+    '    volumes:',
+    '      - ${CANTUS_DIR:-/data/cantus}:/config',
+    '  node:',
+    `    image: ${cantusImage()}`,
+    `    container_name: ${CANTUS_CONTAINERS.node}`,
+    '    restart: unless-stopped',
+    '    command: ["node", "--config", "/config/node.json"]',
+    '    environment:',
+    '      CANTUS_SECRET: ${CANTUS_SECRET:?set it in Settings → Engine}',
+    '    volumes:',
+    '      - ${CANTUS_DIR:-/data/cantus}:/config',
     ''
   ].join('\n');
 }
