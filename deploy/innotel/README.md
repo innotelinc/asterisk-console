@@ -198,6 +198,34 @@ carried no such line. Its log goes from `Building new image.` straight to the
 the single hit for `custom Docker options` is this commit message in the hidden
 git line rather than a warning.
 
+### The deploys between, and the count they make
+
+Six panel deploys ran on 2026-11-29, each from the **Redeploy** button and each
+built from whatever `main` held when the panel cloned it:
+
+| # | Deployment | Commit | Took | What that deploy changed |
+| --- | --- | --- | --- | --- |
+| 1 | `manual` | `666fa38` | 01m 38s | first panel deploy; `main` was still behind the local commits, so it built `666fa38` |
+| 2 | `2g9htbt7o2av69btouati7zx` | `08a2322` | 21s | post-deployment command cleared; log ends clean |
+| 3 | `gq9fe2mryan2uadlnx5bhz7u` | `71067f7` | 21s | `customDockerRunOptions` cleared; no `group-add` warning in the log |
+| 4 | `da5m5csqyb4jsj7ege3m5d8h` | `c04aa97` | 01m 14s | first image built at `main`; served bundle `index-B-ALESOI.js` |
+| 5 | `hybzubmhitarwgvuqylcc4lh` | `65aa6bb` | 01m 12s | carried `a7f8615` with it; served bundle `index-9nI961se.js` |
+| 6 | `jz19bu8aijrpu5gf7zmpi6ap` | `936cb87` | 01m 05s | current; serves bundle `index-CyVTjOWb.js` |
+
+The fourth is the deploy that put the setup wizard on the instance: container
+`jbtpvwsy7yiq4cawc4aoqf7n-20261129T160358` on image
+`jbtpvwsy7yiq4cawc4aoqf7n:c04aa979fced40f6e1c63eb4c094a18477bde159`. It served
+`index-B-ALESOI.js` (322604 B) where `index-D2iNcVWt.js` had been, its
+`/app/server` carried the new `setup.js`, and `/`, `/api/health` and
+`/api/adapters` answered as before. `/api/setup/engine` answered 401 — the admin
+gate — and the wizard step itself was not walked on that deploy.
+
+The fifth carried two commits: `a7f8615`, which stores the engine version the
+review row names and adds Start/Stop engine, and `65aa6bb` itself, the carrier
+switch and its reset. So the review-row fix reached the instance inside this
+deploy rather than as a deploy of its own, and the served bundle became
+`index-9nI961se.js` — the file `936cb87` later replaced.
+
 ### What is running now
 
 ```
@@ -211,9 +239,9 @@ deployment jz19bu8aijrpu5gf7zmpi6ap   commit 936cb87   i2-local   01m 05s   fini
 asset      assets/index-CyVTjOWb.js   332626 B   application/javascript; charset=UTF-8
 ```
 
-That is the sixth panel deploy, and it replaces `65aa6bb` (deployment
-`hybzubmhitarwgvuqylcc4lh`, 01m 12s) with `936cb87`. The deploy path behaved as
-the earlier ones did — image rebuilt, old container removed, `New container
+That is the sixth panel deploy (the list above traces the other five), and it
+replaces `65aa6bb` with `936cb87`. The deploy path behaved as the earlier ones
+did — image rebuilt, old container removed, `New container
 started`, no post-deployment step — and the served bundle moved from
 `index-9nI961se.js` to `index-CyVTjOWb.js`. Searching that file finds the review
 step's Finish checkbox (`and start it when I finish`) and the note it leaves
