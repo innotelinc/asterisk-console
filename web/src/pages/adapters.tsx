@@ -56,14 +56,35 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
               {data.units === 0
                 ? 'No units recorded yet.'
                 : `${data.units} unit${data.units === 1 ? '' : 's'} over three models.`}{' '}
-              Devices register to <span className="mono">{data.sipHost}:{data.sipPort}</span>; that is the address a unit
-              on the network must be able to reach.
+              {data.sipHostMissing ? (
+                'No address a device can reach is configured yet, so nothing below can be dialled in.'
+              ) : (
+                <>
+                  Devices register to <span className="mono">{data.sipHost}:{data.sipPort}</span>; that is the address a
+                  unit on the network must be able to reach.
+                </>
+              )}
             </p>
           </div>
           <button className="btn" onClick={() => navigate('#/e/adapters')}>
             <Icon name="Table2" size={15} /> Adapter records
           </button>
         </div>
+        {data.sipHostMissing && (
+          <div className="card-body">
+            <div className="alert bad">
+              <Icon name="AlertTriangle" size={15} />{' '}
+              <span>
+                A unit cannot register to <span className="mono">{data.sipHost}</span> — that is this machine itself.
+                Set <strong>{data.sipAddressSetting}</strong> to the address a phone or ATA can actually reach, and the
+                copy blocks and provisioning files below become usable. Until then the SIP server is shown as NOT SET and
+                no provisioning file is served, because a unit given a loopback address registers nowhere and the fault
+                looks like the switch.
+              </span>
+            </div>
+          </div>
+        )}
+
         {data.unrecognisedModels > 0 && (
           <div className="card-body">
             <div className="alert">
@@ -137,6 +158,11 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
                             <pre className="mono tiny" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
                               {block}
                             </pre>
+                            {slot.line.serverMissing ? (
+                              <span className="tiny" style={{ color: 'var(--warn)' }}>
+                                SIP server not set — see the warning above.
+                              </span>
+                            ) : null}
                             <div className="row" style={{ gap: 6 }}>
                               <CopyButton text={block} label="Copy settings" />
                               {slot.line.secret ? null : (

@@ -75,6 +75,25 @@ export function normaliseMac(value) {
   return hex.length === 12 ? hex : '';
 }
 
+/**
+ * Whether an address can only ever mean "this machine".
+ *
+ * The panel falls back to the host the console was asked on when no public
+ * address is configured, which is right for a LAN deployment and useless from a
+ * phone: 127.0.0.1 on a desk phone means the phone. So a loopback answer is not an
+ * address to copy, it is a missing setting.
+ */
+export function isLoopbackHost(host) {
+  const value = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!value) return true;
+  if (value === 'localhost' || value.endsWith('.localhost')) return true;
+  if (value === '::' || value === '::1' || value === '0.0.0.0') return true;
+  return /^127\./.test(value);
+}
+
+/** The setting that fixes a loopback address, named once so both surfaces agree. */
+export const SIP_ADDRESS_SETTING = 'Advanced Settings → Asterisk → Public address for NAT';
+
 /** Display form: C0:74:AD:12:34:56, which is how the label on the unit reads. */
 export function prettyMac(value) {
   const hex = normaliseMac(value);
@@ -127,13 +146,13 @@ export function registrationFields(modelId, line) {
       ['account.1.user_name', line.extension],
       ['account.1.auth_name', line.extension],
       ['account.1.password', line.secret],
-      ['account.1.sip_server.1.address', line.server],
+      ['account.1.sip_server.1.address', line.server || 'NOT SET'],
       ['account.1.sip_server.1.port', String(line.port)]
     ].map(([key, value]) => ({ key, value }));
   }
   return [
     { key: 'Account active', value: 'Yes' },
-    { key: 'SIP Server', value: line.server },
+    { key: 'SIP Server', value: line.server || 'NOT SET' },
     { key: 'SIP Server Port', value: String(line.port) },
     { key: 'SIP User ID', value: line.extension },
     { key: 'Authenticate ID', value: line.extension },
@@ -147,8 +166,12 @@ function slotOf(model, line, opts) {
   if (!line.extension) return { label, line: null };
   const resolved = {
     ...line,
-    server: opts.sipHost,
+    // A loopback host is written as nothing at all rather than as an address the
+    // unit would try: whoever copies this block must see that it is missing, not
+    // paste 127.0.0.1 into a phone.
+    server: opts.sipHostMissing ? '' : opts.sipHost,
     port: opts.sipPort,
+    serverMissing: opts.sipHostMissing,
     // Typing the secret into the device is the whole point of this panel, so a
     // session that can write gets it. A read-only session sees the line without it.
     secret: opts.includeSecrets ? line.secret : ''
@@ -192,7 +215,12 @@ function unitOf(model, row, extensions, opts) {
  * secrets, and the test supplies the same by hand.
  */
 export function buildAdapterPanels({ rows = [], extensions = [], sipHost = '', sipPort = 5060, includeSecrets = true, provisioningToken = '' } = {}) {
-  const opts = { sipHost, sipPort: Number(sipPort) || 5060, includeSecrets: Boolean(includeSecrets) };
+  const opts = {
+    sipHost,
+    sipPort: Number(sipPort) || 5060,
+    includeSecrets: Boolean(includeSecrets),
+    sipHostMissing: isLoopbackHost(sipHost)
+  };
 
   const models = ADAPTER_MODELS.map((model) => {
     const units = rows
@@ -232,6 +260,10 @@ export function buildAdapterPanels({ rows = [], extensions = [], sipHost = '', s
   return {
     sipHost: opts.sipHost,
     sipPort: opts.sipPort,
+    // The page cannot invent an address, so it is told the fallback is unusable and
+    // which setting to change.
+    sipHostMissing: opts.sipHostMissing,
+    sipAddressSetting: SIP_ADDRESS_SETTING,
     models,
     unrecognisedModels: rows.filter((row) => !MODEL_BY_ID.has(String(row.model || ''))).length,
     units: models.reduce((sum, model) => sum + model.count, 0),

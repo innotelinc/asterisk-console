@@ -26,7 +26,7 @@
  * no transport selector or outbound-proxy switch in the Yealink file and no codec
  * list anywhere — the units' own defaults apply instead of a guess.
  */
-import { adapterModel, normaliseMac, resolvedLines } from './adapters.js';
+import { SIP_ADDRESS_SETTING, adapterModel, isLoopbackHost, normaliseMac, resolvedLines } from './adapters.js';
 
 const escapeXml = (value) =>
   String(value ?? '')
@@ -149,7 +149,17 @@ export function buildProvisioningFile({ modelId, row, extensions = [], sipHost =
   if (!model) return { ok: false, error: `No provisioning format for model '${modelId || row?.model}'` };
   const mac = normaliseMac(row?.mac);
   if (!mac) return { ok: false, error: 'This adapter has no usable MAC address, so no file can be named after it' };
-  if (!sipHost) return { ok: false, error: 'No SIP address to write: set the public address in Advanced Settings, or reach the console by its LAN address' };
+  if (!sipHost) {
+    return { ok: false, error: `No SIP address to write: set ${SIP_ADDRESS_SETTING}, or reach the console by its LAN address` };
+  }
+  // A file naming 127.0.0.1 is worse than no file: the unit accepts it, registers
+  // nowhere, and the fault looks like the switch rather than the address.
+  if (isLoopbackHost(sipHost)) {
+    return {
+      ok: false,
+      error: `${sipHost} is this machine, not an address a device can reach — set ${SIP_ADDRESS_SETTING}`
+    };
+  }
 
   const lines = resolvedLines(model.id, row, extensions);
   const context = { mac, lines, sipHost, sipPort: Number(sipPort) || 5060, unitName: row.name || '' };

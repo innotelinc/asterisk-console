@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADAPTER_MODELS, buildAdapterPanels, normaliseMac, prettyMac } from '../server/adapters.js';
+import { ADAPTER_MODELS, buildAdapterPanels, isLoopbackHost, normaliseMac, prettyMac } from '../server/adapters.js';
 
 const extensions = [
   { id: 1, extension: '101', name: 'Front desk', secret: 'front-secret', enabled: 1 },
@@ -16,6 +16,42 @@ test('three models, in the order the panels read', () => {
   const { models } = panels([]);
   assert.equal(models.length, 3);
   assert.deepEqual(models.map((model) => model.count), [0, 0, 0]);
+});
+
+test('a loopback address is recognised as unusable, a LAN one is not', () => {
+  for (const host of ['127.0.0.1', '127.1.2.3', 'localhost', '::1', '[::1]', '0.0.0.0', '']) {
+    assert.equal(isLoopbackHost(host), true, `${host || '(empty)'} should be treated as this machine`);
+  }
+  for (const host of ['192.168.1.53', 'pbx.example.com', '10.1.2.3', '73.68.203.71', '2001:db8::1']) {
+    assert.equal(isLoopbackHost(host), false, `${host} is reachable`);
+  }
+});
+
+test('a loopback address becomes a warning, not a value to copy', () => {
+  const { sipHostMissing, sipAddressSetting, models } = buildAdapterPanels({
+    rows: [{ id: 1, name: 'Closet', model: 'ht802', mac: 'C074AD123456', line1: 1, enabled: 1 }],
+    extensions,
+    sipHost: '127.0.0.1',
+    sipPort: 5060
+  });
+  assert.equal(sipHostMissing, true);
+  assert.match(sipAddressSetting, /Public address for NAT/);
+  const line = models.find((model) => model.id === 'ht802').units[0].slots[0].line;
+  assert.equal(line.server, '');
+  assert.equal(line.serverMissing, true);
+  // The block a technician copies says so instead of naming 127.0.0.1.
+  assert.equal(line.fields.find((field) => field.key === 'SIP Server').value, 'NOT SET');
+  assert.doesNotMatch(JSON.stringify(line.fields), /127\.0\.0\.1/);
+});
+
+test('a real address is written through and not flagged', () => {
+  const { sipHostMissing, models } = panels([]);
+  assert.equal(sipHostMissing, false);
+  const line = panels([{ id: 1, name: 'Closet', model: 'ht802', mac: 'C074AD123456', line1: 1, enabled: 1 }])
+    .models.find((model) => model.id === 'ht802').units[0].slots[0].line;
+  assert.equal(line.server, 'pbx.example');
+  assert.equal(line.serverMissing, false);
+  assert.equal(line.fields.find((field) => field.key === 'SIP Server').value, 'pbx.example');
 });
 
 test('a MAC survives however it was typed, and nothing else does', () => {

@@ -52,6 +52,8 @@ export type AdapterLine = {
   secret: string;
   server: string;
   port: number;
+  /** True when the server is unset because the configured address is loopback. */
+  serverMissing: boolean;
   fields: { key: string; value: string }[];
 };
 /** The vendor file a unit fetches, and where from. */
@@ -61,6 +63,7 @@ export type AdapterFile = {
   /** Null until a provisioning token exists, since the device has no session. */
   deviceUrl: string | null;
 };
+/** A file a unit could fetch, once the panels have an address worth writing. */
 /** A unit on a shelf: its MAC, its slots, and anything wrong with them. */
 export type AdapterUnit = {
   id: number;
@@ -93,6 +96,10 @@ export type AdapterModelPanel = {
 export type AdapterPanels = {
   sipHost: string;
   sipPort: number;
+  /** True when sipHost is loopback, so no device could reach it. */
+  sipHostMissing: boolean;
+  /** The setting, named, that supplies a reachable address. */
+  sipAddressSetting: string;
   models: AdapterModelPanel[];
   unrecognisedModels: number;
   units: number;

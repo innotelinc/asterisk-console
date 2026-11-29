@@ -109,6 +109,11 @@ test('refusals say what is missing', () => {
   assert.match(build({ ...ht802, model: 'spa112' }).error, /format/);
   assert.equal(build(ht802, { sipHost: '' }).ok, false);
   assert.match(build(ht802, { sipHost: '' }).error, /SIP address/);
+  // A loopback address is refused rather than written into a file a unit would obey.
+  const loopback = build(ht802, { sipHost: '127.0.0.1' });
+  assert.equal(loopback.ok, false);
+  assert.match(loopback.error, /this machine/);
+  assert.match(loopback.error, /Public address for NAT/);
 });
 
 test('a device filename maps back to its MAC, and anything else does not', () => {
