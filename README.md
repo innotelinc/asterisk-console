@@ -22,8 +22,8 @@ simply empty rather than full of sample extensions.
 ### Letting the wizard install Asterisk
 
 The Asterisk step offers two paths: connect to a PBX you already run, or install one. The install
-path picks one of the long-term-support lines — **22 LTS** (recommended, 22.12.0), **24 LTS**
-(24.0.0) or **20 LTS** (20.22.0) — each shown with its upstream security-support date, and starts
+path picks one of the long-term-support lines — **22 LTS** (recommended, 22.12.0) or **24 LTS**
+(24.0.0) — each shown with its upstream security-support date, and starts
 one container from `andrius/asterisk:<version>`. Those tags are rolling builds and can lag the
 release they name; `asterisk/Dockerfile` compiles the current one, and the installer prefers a
 locally built `asterisk-console/asterisk:<release>` image when the host has one. The installed

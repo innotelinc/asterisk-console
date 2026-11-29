@@ -65,7 +65,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * Install Asterisk from the wizard, or print the install for a host the console
  * cannot reach. Progress is polled: the first image pull outlives a request.
  */
-function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string; port: string; user: string }) => void }) {
+function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string; port: string; user: string; secret: string; configDir: string }) => void }) {
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [kind, setKind] = useState<EngineChoice>('asterisk');
   const [version, setVersion] = useState('22');
@@ -84,7 +84,13 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
       if (next.requested) setKind(next.requested);
       // Only an Asterisk install has an AMI host to hand back to the wizard.
       if (next.install.phase === 'done' && next.kind === 'asterisk' && next.settings.ami_host) {
-        onInstalled({ host: next.settings.ami_host, port: next.settings.ami_port || '5038', user: next.settings.ami_user });
+        onInstalled({
+          host: next.settings.ami_host,
+          port: next.settings.ami_port || '5038',
+          user: next.settings.ami_user,
+          secret: next.settings.ami_secret || '',
+          configDir: next.settings.ast_config_dir || '/etc/asterisk'
+        });
       }
     } catch (err: any) {
       setError(err.message || 'Could not read the Asterisk install state');
@@ -603,7 +609,13 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                 {amiMode === 'install' && (
                   <EngineInstaller
                     onInstalled={(values) => {
-                      set({ ami_host: values.host, ami_port: values.port, ami_user: values.user });
+                      set({
+                        ami_host: values.host,
+                        ami_port: values.port,
+                        ami_user: values.user,
+                        ami_secret: values.secret,
+                        ast_config_dir: values.configDir
+                      });
                       setAmiTest({ state: 'idle' });
                     }}
                   />

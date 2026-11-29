@@ -980,6 +980,10 @@ app.post('/api/setup/complete', requireRole('admin'), (req, res) => {
   const saved = [];
   for (const key of keys) {
     if (body[key] === undefined) continue;
+    // The engine installer generates the AMI secret and stores it before the
+    // wizard comes back. An empty field means this form never saw that value,
+    // not that the account should be left with no secret.
+    if (key === 'ami_secret' && body[key] === '') continue;
     setSetting(key, body[key]);
     saved.push(key);
   }

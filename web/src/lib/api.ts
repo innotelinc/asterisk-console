@@ -25,6 +25,9 @@ export type EngineState = {
   state: EngineRunState;
   /** What the switch is set to run, which can differ from `kind`. */
   requested: EngineChoice;
+  /** What is running, in words: the same two fields `running` carries. */
+  label: string;
+  detail: string;
   running: { state: EngineRunState; kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
   engines: { id: EngineChoice; label: string; blurb: string }[];
   cantus: {
@@ -39,7 +42,7 @@ export type EngineState = {
   versions: EngineVersion[];
   installed: { id: string; version: string; image: string; running: boolean; status: string; startedAt: string | null } | null;
   install: { phase: 'idle' | 'pulling' | 'configuring' | 'starting' | 'waiting' | 'done' | 'error'; message: string; error: string | null; startedAt: string | null; finishedAt: string | null };
-  settings: { ami_host: string; ami_port: string; ami_user: string; ast_config_dir: string; engine_version: string };
+  settings: { ami_host: string; ami_port: string; ami_user: string; ami_secret: string; ast_config_dir: string; engine_version: string };
 };
 /** One line an adapter answers, with the values to type into the unit. */
 export type AdapterLine = {

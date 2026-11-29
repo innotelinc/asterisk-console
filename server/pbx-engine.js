@@ -36,8 +36,8 @@ const ENGINE_LABEL = 'com.asterisk-console.engine';
 
 /**
  * The Asterisk long-term-support lines the console can install: 22 (current
- * LTS), 24 (LTS, released 5 November 2026) and 20 (previous LTS). `image` is
- * the maintained rolling build from andrius/asterisk and `release` the upstream
+ * LTS) and 24 (LTS, released 5 November 2026). `image` is the maintained
+ * rolling build from andrius/asterisk and `release` the upstream
  * tarball that line is on; the two drift, because the rolling tag is rebuilt on
  * the publisher's schedule. When a locally built
  * `asterisk-console/asterisk:<release>` image exists the installer prefers it,
@@ -47,8 +47,7 @@ const ENGINE_LABEL = 'com.asterisk-console.engine';
  */
 export const ENGINE_VERSIONS = [
   { id: '22', label: 'Asterisk 22 LTS', image: 'andrius/asterisk:22', release: '22.12.0', support: '2029-10', recommended: true },
-  { id: '24', label: 'Asterisk 24 LTS', image: 'andrius/asterisk:24-rc', release: '24.0.0', support: '2031-10' },
-  { id: '20', label: 'Asterisk 20 LTS', image: 'andrius/asterisk:20', release: '20.22.0', support: '2027-10' }
+  { id: '24', label: 'Asterisk 24 LTS', image: 'andrius/asterisk:24-rc', release: '24.0.0', support: '2031-10' }
 ];
 
 export function engineVersion(id) {
@@ -582,6 +581,9 @@ export async function engineStatus() {
     kind: running.kind,
     state: running.state,
     requested: running.requested,
+    // The wizard renders these; without them it says "nothing" while an engine is up.
+    label: running.label,
+    detail: running.detail,
     running,
     engines: ENGINES,
     docker: { available: dockerAvailable(), socket: dockerEndpointLabel(), error: null },
@@ -600,6 +602,10 @@ export async function engineStatus() {
       ami_host: getSetting('ami_host', ''),
       ami_port: getSetting('ami_port', '5038'),
       ami_user: getSetting('ami_user', ''),
+      // Handed back to the wizard so it can fill the form the installer just
+      // configured, instead of posting an empty secret over the generated one.
+      // This route is admin-only, as the settings route that returns it is.
+      ami_secret: getSetting('ami_secret', ''),
       ast_config_dir: getSetting('ast_config_dir', '/etc/asterisk'),
       engine_version: getSetting('pbx_engine_version', '')
     }
@@ -614,7 +620,7 @@ export async function engineStatus() {
       // The label names the line the console installed. A container started by
       // hand has none, so fall back to its image tag and then to the version
       // recorded at install time — an operator who installed 23 before the
-      // picker narrowed to 20/22/24 still sees 23, not a bare "Asterisk".
+      // picker narrowed to 22/24 still sees 23, not a bare "Asterisk".
       const labelled = container.Labels?.[ENGINE_LABEL]
         || container.Labels?.['com.asterisk-console.version']
         || '';
@@ -909,7 +915,12 @@ export function startCantusInstall() {
   if (!dockerAvailable()) {
     // Write what can be written so the printed command has files to mount, but
     // never fail the request over a data directory this console cannot reach.
-    try { writeCantusConfig(); } catch {}
+    // The secret is generated here too: the command needs one to paste, and the
+    // settings page would otherwise show it unset until the first start.
+    try {
+      writeCantusConfig();
+      cantusSecret();
+    } catch {}
     return {
       started: false,
       needsDocker: true,
