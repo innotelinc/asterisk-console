@@ -397,8 +397,13 @@ admin action.
 - API tokens: 192-bit random values, only their SHA-256 digest is stored, scope-limited, revocable
   and recorded in `api_requests`. They are not cookie-bound, so they skip CSRF; cookie sessions still
   require it.
-- Login throttling per IP+username; last-admin and self-delete protections. `X-Forwarded-For` is
-  ignored unless `TRUST_PROXY=1` (set it only behind a trusted reverse proxy).
+- Login throttling per client address+username; `login_max_attempts` sets the limit (default 8, `0`
+  turns it off). The address comes from `X-Forwarded-For` only as far as `TRUST_PROXY` allows it to be
+  believed: empty (the default) trusts loopback and the private ranges a proxy in front of the container
+  has, and Express takes the rightmost entry it did not trust itself — so two clients behind one proxy are
+  two buckets and a client cannot invent a prefix to get a fresh one. `TRUST_PROXY=0` trusts nothing
+  (directly exposed), a number is a hop count, a list of subnets is used as given, `all` trusts every hop.
+  Last-admin and self-delete protections are separate and always on.
 - CSP, `nosniff`, `X-Frame-Options`, referrer policy, permissions policy.
 - Parameterised SQL everywhere; identifiers quoted; secrets never returned to read-only callers.
 

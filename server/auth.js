@@ -132,8 +132,21 @@ export function hasRole(session, minimum) {
 /** Simple in-memory login throttle (per IP + username). */
 const attempts = new Map();
 
+/**
+ * The address the throttle keys on.
+ *
+ * Express resolves it from X-Forwarded-For only as far as the trusted hops
+ * allow, so behind a proxy this is the client and not the proxy. The
+ * `::ffff:` form is folded so one IPv4 client cannot occupy two buckets by
+ * arriving over different socket families.
+ */
+export function clientAddress(req) {
+  const raw = String(req.ip || req.socket?.remoteAddress || '');
+  return raw.replace(/^::ffff:/i, '').trim().toLowerCase() || 'unknown';
+}
+
 export function throttleKey(req, username) {
-  return `${req.ip}|${String(username || '').toLowerCase()}`;
+  return `${clientAddress(req)}|${String(username || '').toLowerCase()}`;
 }
 
 export function tooManyAttempts(key, max) {

@@ -58,9 +58,32 @@ if (!getSetting('provision_token')) setSetting('provision_token', randomBytes(18
 const SCHEMA_VERSION = '1.0.0';
 const app = express();
 app.disable('x-powered-by');
-// Only trust X-Forwarded-* when explicitly deployed behind a proxy, otherwise
-// clients could spoof their address and dodge login throttling.
-app.set('trust proxy', process.env.TRUST_PROXY === '1');
+// Which hops may be believed when they report a client address. The login
+// throttle keys on that address, so this is what decides whether two clients
+// behind one proxy are two buckets or one shared bucket.
+//
+// The default is the addresses a proxy in front of this container actually has:
+// loopback, link-local and the private ranges. Express then walks
+// X-Forwarded-For from the right and stops at the first address it does not
+// trust, so a prefix a client invented is ignored and the address the proxy
+// appended is the one that counts. A single trusted hop is therefore enough to
+// tell clients apart and not enough for a client to choose its own bucket.
+//
+// TRUST_PROXY=0 turns it off, which is right for a directly exposed console:
+// nothing appends a header there, so nothing may be believed. A number is a hop
+// count, a list of addresses or subnets is used as given, and `all` trusts every
+// hop — safe only where every path goes through a proxy that rewrites rather
+// than appends the header.
+function trustProxyFromEnv(raw) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (!value) return 'loopback, linklocal, uniquelocal';
+  if (['0', 'false', 'off', 'no'].includes(value)) return false;
+  if (['true', 'all', 'yes', 'on'].includes(value)) return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+
+app.set('trust proxy', trustProxyFromEnv(process.env.TRUST_PROXY));
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.text({ type: ['text/csv', 'text/plain'], limit: '4mb' }));
@@ -223,15 +246,20 @@ app.post('/api/auth/setup', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body || {};
-  const max = Number(getSetting('login_max_attempts', '8')) || 8;
+  const configured = Number.parseInt(getSetting('login_max_attempts', '8'), 10);
+  // 0 means "no lock", not "fall back to 8": an operator who turns the lock off
+  // gets it off, and anything that is not a number falls back to the default.
+  const max = Number.isFinite(configured) && configured >= 0 ? configured : 8;
   const key = throttleKey(req, username);
-  if (tooManyAttempts(key, max)) {
+  if (max > 0 && tooManyAttempts(key, max)) {
     return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   }
   const db = getDb();
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || ''));
   if (!user || !user.enabled || !verifyPassword(password, user.password_hash)) {
-    recordFailure(key);
+    // Nothing counts against a lock that is switched off — otherwise the map
+    // would grow for a limit nobody enforces.
+    if (max > 0) recordFailure(key);
     audit({ actor: username || 'unknown', action: 'login_failed', entity: 'users', ip: req.ip });
     return res.status(401).json({ error: 'Invalid username or password' });
   }

@@ -76,10 +76,15 @@ async function stopServer() {
   await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 5000))]);
 }
 
-async function login(username, password) {
+async function login(username, password, forwardedFor) {
   const res = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      // What openresty sends: the client address, appended to whatever the
+      // client already put in the header.
+      ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {})
+    },
     body: JSON.stringify({ username, password })
   });
   return { status: res.status, body: await res.json(), cookie: res.headers.get('set-cookie') };
@@ -126,6 +131,28 @@ test('login_max_attempts is what decides the limit, not a constant', async () =>
   const third = await login('limited-user', 'wrong');
   assert.equal(third.status, 429, 'the third crosses the setting of 2');
   assert.match(third.body.error, LOCKED);
+
+  setSetting('login_max_attempts', '8');
+});
+
+test('two clients behind one proxy are two buckets, not one shared bucket', async () => {
+  // The console sees the proxy on loopback and the client only in the header, so
+  // this is the shape a proxied deployment has.
+  for (let attempt = 1; attempt <= 8; attempt += 1) {
+    await login('admin', 'wrong', '203.0.113.7');
+  }
+  const first = await login('admin', PASSWORD, '203.0.113.7');
+  assert.equal(first.status, 429, 'the first client is locked');
+
+  const second = await login('admin', PASSWORD, '203.0.113.9');
+  assert.equal(second.status, 200, 'a different client behind the same proxy must still be able to sign in');
+});
+
+test('a made-up X-Forwarded-For prefix does not buy a fresh bucket', async () => {
+  // The rightmost address is the one the trusted proxy appended; everything to
+  // its left came from the client and is ignored.
+  const spoofed = await login('admin', PASSWORD, '198.51.100.99, 203.0.113.7');
+  assert.equal(spoofed.status, 429, 'the spoofed prefix must not move the client to a new key');
 });
 
 test('the lock lives in memory: a restart forgets it', async () => {
@@ -140,4 +167,19 @@ test('the lock lives in memory: a restart forgets it', async () => {
   const after = await login('admin', PASSWORD);
   assert.equal(after.status, 200, 'the same credentials are accepted once the process is new');
   assert.match(String(after.cookie), /ac_session=/);
+});
+
+test('login_max_attempts=0 switches the lock off rather than meaning 8', async () => {
+  const { setSetting } = await import('../server/db.js');
+  setSetting('login_max_attempts', '0');
+  try {
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      const res = await login('unlocked-user', `wrong-${attempt}`);
+      assert.equal(res.status, 401, `attempt ${attempt} must stay a rejection, never a lock`);
+    }
+    const correct = await login('unlocked-user', 'not-a-real-account');
+    assert.equal(correct.status, 401);
+  } finally {
+    setSetting('login_max_attempts', '8');
+  }
 });

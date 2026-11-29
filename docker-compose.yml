@@ -31,8 +31,12 @@ services:
       ADMIN_USER: "${ADMIN_USER:-admin}"
       # Set a long random value so sessions survive container restarts.
       SESSION_SECRET: "${SESSION_SECRET:-}"
-      # Only set to 1 behind a trusted reverse proxy (honours X-Forwarded-For).
-      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      # Which hops may report the client address, for the login throttle's key.
+      # Empty trusts the private/loopback addresses a proxy in front of this
+      # container actually has (rightmost X-Forwarded-For entry wins, so a
+      # client-supplied prefix is ignored). Set 0 to trust nothing on a directly
+      # exposed console, a hop count such as 1, or a subnet list.
+      TRUST_PROXY: "${TRUST_PROXY:-}"
       # AI audio (generated recordings and music-on-hold jingles). Any
       # OpenAI-compatible gateway works; the key stays in your .env.
       OMNIROUTE_BASE_URL: "${OMNIROUTE_BASE_URL:-https://gateway.innotel.us/v1}"

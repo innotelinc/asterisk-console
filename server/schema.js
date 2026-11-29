@@ -724,7 +724,7 @@ export const SETTINGS_GROUPS = [
   {
     group: 'Security',
     items: [
-      { key: 'login_max_attempts', label: 'Max login attempts', type: 'number', default: 8 },
+      { key: 'login_max_attempts', label: 'Max login attempts', type: 'number', default: 8, help: 'Failed sign-ins allowed per address and username in 15 minutes. 0 turns the lock off; empty means 8.' },
       { key: 'require_strong_pins', label: 'Require strong voicemail PINs', type: 'toggle', default: true },
       { key: 'block_anonymous', label: 'Block anonymous inbound calls', type: 'toggle', default: false }
     ]
