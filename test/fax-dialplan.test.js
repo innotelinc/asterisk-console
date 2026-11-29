@@ -30,7 +30,10 @@ test('a fax DID gets its own context, and from-trunk sends the number to it', ()
   const ext = config.files.find((f) => f.name === 'extensions.conf').content;
 
   assert.match(ext, /\[fax-14155550140\]/);
-  assert.match(ext, /ReceiveFAX\(\/var\/spool\/asterisk\/fax\/\$\{UNIQUEID\}\.tif,c\)/);
+  assert.match(ext, /ReceiveFAX\(\/var\/spool\/asterisk\/fax\/\$\{UNIQUEID\}\.tif\)/);
+  // `c` is res_fax's caller-mode polling flag, not a gateway flag: ReceiveFAX
+  // rejects it with "does not support polling" and aborts the fax.
+  assert.doesNotMatch(ext, /ReceiveFAX\([^)]*,c\)/);
   assert.match(ext, /fax-post\.sh 14155550140/);
   // The number that does not take fax must not get a context.
   assert.doesNotMatch(ext, /\[fax-14155550141\]/);

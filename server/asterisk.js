@@ -310,7 +310,11 @@ export function generateConfigs() {
     ext += ' same => n,Wait(1)\n';
     ext += ' same => n,Set(FAXOPT(ecm)=yes)\n';
     ext += ' same => n,Set(FAXOPT(minrate)=2400)\n';
-    ext += ` same => n,ReceiveFAX(${faxDir}/\${UNIQUEID}.tif,c)\n`;
+    // No options: res_fax negotiates T.38 when the far end offers it and falls
+    // back to audio otherwise. `c` and `l` look like gateway flags but are the
+    // polling modes, which ReceiveFAX rejects outright ("does not support
+    // polling") — passing one aborts on the first inbound fax.
+    ext += ` same => n,ReceiveFAX(${faxDir}/\${UNIQUEID}.tif)\n`;
     ext += ` same => n,System(/etc/asterisk/fax-post.sh ${digits} "\${FAXSTATUS}" "\${FAXERROR}" "\${FAXOPT(pages)}" "${faxDir}/\${UNIQUEID}.tif" "\${CALLERID(num)}")\n`;
     ext += ' same => n,Hangup()\n\n';
   }

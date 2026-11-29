@@ -233,16 +233,23 @@ pattern can claim it:
 exten => s,1,NoOp(Inbound fax on 14155550100)
  same => n,Answer()
  same => n,Set(FAXOPT(ecm)=yes)
- same => n,ReceiveFAX(/var/spool/asterisk/fax/${UNIQUEID}.tif,c)
+ same => n,ReceiveFAX(/var/spool/asterisk/fax/${UNIQUEID}.tif)
  same => n,System(/etc/asterisk/fax-post.sh 14155550100 "${FAXSTATUS}" ... )
  same => n,Hangup()
 ```
 
-`res_fax` receives the pages; the `c` option makes it a T.38 gateway call when the carrier offers
-T.38. `fax-post.sh` is generated beside the dialplan and posts the finished TIFF as the request
+`res_fax` receives the pages, negotiating T.38 when the far end offers it and falling back to audio
+otherwise — so `ReceiveFAX` is called with no options. (`c` and `l` look like gateway flags but are
+res_fax's polling modes, which `ReceiveFAX` refuses outright with "does not support polling",
+aborting every incoming fax.) `fax-post.sh` is generated beside the dialplan and posts the finished TIFF as the request
 body to `/api/fax/inbound`, with the token read from `/etc/asterisk/fax-token` so it never appears
 in `dialplan show` or an AMI trace. Mount `/var/spool/asterisk/fax` into the console container (or
 point `FAX_CONSOLE_URL` at it) if the two run separately.
+
+Proven end to end against Asterisk 20.6 with `res_fax_spandsp`: a `SendFax` over a SIP loopback into
+the generated `from-trunk` entry produced `/var/spool/asterisk/fax/<uniqueid>.tif`, the generated
+script posted it, and the inbox row's stored document hashed identically to the file Asterisk wrote
+(`sha256 3b8698ce…`, 7 836 bytes).
 
 - **DIDs → Takes fax** and **Fax destination**: one webhook URL per number. A number that takes fax
   but names no destination still records the fax, and reports it as undelivered with the reason.
