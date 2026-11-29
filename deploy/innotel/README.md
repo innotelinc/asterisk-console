@@ -201,15 +201,28 @@ git line rather than a warning.
 ### What is running now
 
 ```
-container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T073804   Up (healthy)
-image      jbtpvwsy7yiq4cawc4aoqf7n:71067f7b62a8c71d55683e993c5bb1d02302071a
+container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T160358   Up (healthy)
+image      jbtpvwsy7yiq4cawc4aoqf7n:c04aa979fced40f6e1c63eb4c094a18477bde159
 mounts     …-pbx-data/_data -> /data        (the only mount)
 /            200      /api/health 200      /api/adapters 401
+/api/setup/engine 401
+asset      assets/index-B-ALESOI.js   322604 B   application/javascript
 ```
 
-That is the third panel deploy (`gq9fe2mryan2uadlnx5bhz7u`). Commits after
-`71067f7` are documentation — this file, the telno patch list — so the instance
-runs an image older than `main` by design rather than by a failed deploy.
+That is the fourth panel deploy (`da5m5csqyb4jsj7ege3m5d8h`, 01m 14s,
+finished) and the first whose image is `main` instead of behind it: it replaces
+`…T073804` / `71067f7` with `c04aa97`, which carries the wizard's engine work
+(`3be8bbe`, `c04aa97`). The served bundle moved from `index-D2iNcVWt.js` to
+`index-B-ALESOI.js`, and searching that file finds the review row — `"Engine"`
+next to the `Existing PBX at ${c.ami_host}:${c.ami_port} as ${c.ami_user}`
+fallback — along with the install step's `onChoice` wiring. The container's
+`/app/server` carries the new `setup.js`.
+
+`/api/setup/engine` answering 401 is the admin gate, not a broken route, and it
+is also the limit of this check: the rendered step was not walked, because that
+needs an admin sign-in the deploy check did not have. Everything after
+`c04aa97` is documentation — this file, the telno patch list — so the instance
+trails `main` by design rather than by a failed deploy.
 
 Coolify's deployment page keeps its log only while the deploy is live — a
 finished one shows no log in the DOM. The whole log, debug lines included, is in
