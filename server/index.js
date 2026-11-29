@@ -28,7 +28,7 @@ import {
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
-  ENGINES, engineKind, startCantusInstall, cantusCommand, cantusCompose
+  ENGINES, engineKind, runningEngine, engineSnapshot, startCantusInstall, cantusCommand, cantusCompose
 } from './pbx-engine.js';
 import {
   aiInfo, aiConfigured, buildRecording, buildJingle, transcribe, saveMedia, mediaPath, slugify,
@@ -114,7 +114,8 @@ function redact(entityName, row, session) {
   return out;
 }
 
-function publicMeta() {
+async function publicMeta() {
+  const engine = await runningEngine();
   const entities = {};
   for (const [name, entity] of Object.entries(ENTITIES)) {
     entities[name] = {
@@ -131,11 +132,16 @@ function publicMeta() {
       version: SCHEMA_VERSION,
       asteriskConfigDir: getSetting('ast_config_dir', '/etc/asterisk'),
       amiConfigured: amiConfigured(),
-      // Which engine this switch is running. Pages that only mean something
-      // against Asterisk read this rather than guessing from a failed AMI login.
+      // Which engine is actually running, read from container state. `kind` is
+      // null when nothing is up, and `requested` is what was chosen — the two
+      // differ exactly when the switch is down, which is when it matters.
       engine: {
-        kind: engineKind(),
-        label: (ENGINES.find((e) => e.id === engineKind()) || { label: 'Asterisk' }).label
+        kind: engine.kind,
+        label: engine.label,
+        detail: engine.detail,
+        // Read live, not from the probe cache: the choice can change between
+        // probes, and this is the half of the pair that is always known.
+        requested: engineKind()
       },
       seeded: !isEmpty(),
       setupCompleted: getSetting('setup_completed') === '1'
@@ -282,19 +288,26 @@ const requireRole = (role) => (req, res, next) => {
 // ---------------------------------------------------------------------------
 const ASTERISK_ONLY = ['/api/config', '/api/tools/dialplan-test', '/api/moh/reload', '/api/setup/ami-test'];
 
-app.use(ASTERISK_ONLY, (req, res, next) => {
-  if (engineKind() === 'asterisk') return next();
+app.use(ASTERISK_ONLY, async (req, res, next) => {
+  const engine = await runningEngine();
+  if (engine.kind === 'asterisk') return next();
   res.status(409).json({
-    engine: 'cantus',
-    error: 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.'
+    engine: engine.kind || 'none',
+    error: engine.kind === null
+      ? `Asterisk-only, and nothing is running: ${engine.detail}`
+      : 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.'
   });
 });
 
 // ---------------------------------------------------------------------------
 // Meta
 // ---------------------------------------------------------------------------
-app.get('/api/meta', (req, res) => {
-  res.json(publicMeta());
+app.get('/api/meta', async (req, res, next) => {
+  try {
+    res.json(await publicMeta());
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1068,8 +1081,7 @@ app.get('/api/audit', (req, res) => {
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
-function dashboardPayload() {
-  const engine = engineKind();
+function dashboardPayload(engine) {
   const db = getDb();
   const count = (sql, ...p) => Number(db.prepare(sql).get(...p).c);
   const today = new Date().toISOString().slice(0, 10);
@@ -1125,8 +1137,13 @@ function dashboardPayload() {
   };
 }
 
-app.get('/api/dashboard', (req, res) => {
-  res.json(dashboardPayload());
+app.get('/api/dashboard', async (req, res, next) => {
+  try {
+    const engine = await runningEngine();
+    res.json({ ...dashboardPayload(engine.kind), engineDetail: engine.detail });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1136,16 +1153,19 @@ const sseClients = new Set();
 
 function broadcast() {
   const ami = getAmiState();
-  const engine = engineKind();
+  const engine = engineSnapshot();
+  // Keep the probe warm off the same beat that feeds the browsers.
+  runningEngine().catch(() => {});
   // The channel list is what Asterisk reports. With no AMI link there is no
   // channel source at all, so an unconfigured console reports no active calls
-  // rather than inventing any — and under Cantus there never is one, whatever a
-  // leftover AMI socket might still be saying.
-  const calls = engine === 'asterisk' && ami.connected ? ami.channels : [];
+  // rather than inventing any — and with no engine up, or under Cantus, there
+  // never is one whatever a leftover AMI socket might still be saying.
+  const calls = engine.kind === 'asterisk' && ami.connected ? ami.channels : [];
   const payload = JSON.stringify({
     type: 'tick',
     at: new Date().toISOString(),
-    engine,
+    engine: engine.kind,
+    engineDetail: engine.detail,
     system: hostStats(),
     ami,
     calls,

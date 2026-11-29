@@ -576,8 +576,11 @@ export function startEngineInstall(version) {
 
 /** What the wizard shows: the chosen engine, Docker availability, what is running. */
 export async function engineStatus() {
+  const running = await runningEngine({ fresh: true });
   const status = {
-    kind: engineKind(),
+    kind: running.kind,
+    requested: running.requested,
+    running,
     engines: ENGINES,
     docker: { available: dockerAvailable(), socket: dockerEndpointLabel(), error: null },
     versions: ENGINE_VERSIONS,
@@ -736,6 +739,94 @@ export const ENGINES = [
 /** Which engine this switch is set to run. Asterisk is the default. */
 export function engineKind() {
   return getSetting('pbx_engine_kind', 'asterisk') === 'cantus' ? 'cantus' : 'asterisk';
+}
+
+/**
+ * Which engine is running, asked of Docker rather than of settings.
+ *
+ * A stored preference is what someone chose; it stays true after the container
+ * dies, and reporting it as the running engine turns a dead switch into a
+ * confident lie. So the answer here is read from container state, and "nothing"
+ * is a real answer: neither engine up is reported as nothing running, and both
+ * up is reported as neither, because a split voice plane is a fault rather than
+ * a choice.
+ */
+let engineProbe = { at: 0, value: null };
+const PROBE_TTL_MS = 5000;
+
+/** The last probe result, for callers that cannot await (the SSE broadcast). */
+export function engineSnapshot() {
+  if (engineProbe.value) return engineProbe.value;
+  // Nothing probed yet: say nothing is confirmed, rather than guess from settings.
+  return {
+    kind: null,
+    requested: engineKind(),
+    label: 'No engine confirmed',
+    detail: 'The console has not read container state yet.',
+    asterisk: null,
+    cantus: [],
+    error: null
+  };
+}
+
+async function probeEngine() {
+  const requested = engineKind();
+  const base = {
+    requested,
+    kind: null,
+    label: 'No engine running',
+    detail: '',
+    asterisk: null,
+    cantus: [],
+    error: null
+  };
+  if (!dockerAvailable()) {
+    return { ...base, detail: `No Docker endpoint at ${dockerEndpointLabel()}, so nothing can be shown as running.` };
+  }
+  try {
+    const container = await findContainer();
+    base.asterisk = container
+      ? { running: container.State === 'running', status: container.Status || container.State || '', image: container.Image }
+      : null;
+    base.cantus = await cantusContainers();
+  } catch (err) {
+    return { ...base, error: err.message, detail: `Docker did not answer on ${dockerEndpointLabel()}: ${err.message}` };
+  }
+  const relay = base.cantus.find((c) => c.role === 'relay');
+  const cantusUp = Boolean(relay?.running);
+  const asteriskUp = Boolean(base.asterisk?.running);
+  if (cantusUp && asteriskUp) {
+    return {
+      ...base,
+      detail: 'Asterisk and Cantus are both running. That is a split voice plane, so neither is reported as the engine.'
+    };
+  }
+  if (cantusUp) {
+    const node = base.cantus.find((c) => c.role === 'node');
+    return {
+      ...base,
+      kind: 'cantus',
+      label: 'Cantus',
+      detail: `Relay ${relay.status}${node ? `; node ${node.status}` : '; no node was started'}.`
+    };
+  }
+  if (asteriskUp) {
+    return { ...base, kind: 'asterisk', label: 'Asterisk', detail: `Asterisk ${base.asterisk.status}.` };
+  }
+  const lastSeen = base.asterisk
+    ? `The Asterisk container is ${base.asterisk.status}.`
+    : 'No Asterisk container exists.';
+  return { ...base, detail: `${lastSeen} No Cantus relay is running either.` };
+}
+
+/** The running engine, cached briefly so one page load is one Docker question. */
+export async function runningEngine({ fresh = false } = {}) {
+  if (!fresh && engineProbe.value && Date.now() - engineProbe.at < PROBE_TTL_MS) {
+    return engineProbe.value;
+  }
+  const value = await probeEngine();
+  engineProbe = { at: Date.now(), value };
+  return value;
 }
 
 const CANTUS_CONTAINERS = {

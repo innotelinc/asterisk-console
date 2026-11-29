@@ -27,9 +27,12 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
   const [applying, setApplying] = useState(false);
   const [confirmApply, setConfirmApply] = useState(false);
   const { push } = useToast();
-  // Nothing on this page exists under Cantus: no files to compile, no dialplan
-  // to test. Asking the server would only earn a 409, so it is not asked.
-  const cantus = meta.app.engine?.kind === 'cantus';
+  // Nothing on this page exists unless Asterisk is the engine that is up: no
+  // files to compile, no dialplan to test. Asking would only earn a 409.
+  const cantus = meta.app.engine?.kind !== 'asterisk';
+  const why = meta.app.engine?.kind === 'cantus'
+    ? 'Cantus is the running engine, so there is no Asterisk configuration to generate.'
+    : 'No engine is running, so there is nothing to generate configuration for.';
 
   const load = async () => {
     if (cantus) { setLoading(false); return; }
@@ -55,7 +58,7 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
         <div className="page-head">
           <div className="grow">
             <h1>Config &amp; dialplan</h1>
-            <p>Cantus is the running engine, so there is no Asterisk configuration to generate.</p>
+            <p>{why}</p>
           </div>
         </div>
         <div className="alert info">

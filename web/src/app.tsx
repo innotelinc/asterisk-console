@@ -218,11 +218,13 @@ export default function App() {
                 <span className={`dot ${liveConnected ? 'ok pulse' : 'bad'}`} />
                 {liveConnected ? 'Live telemetry connected' : 'Reconnecting…'}
               </div>
-              <div className="live">
-                <span className={`dot ${meta?.app.engine?.kind === 'cantus' ? 'warn' : meta?.app.amiConfigured ? 'ok' : 'warn'}`} />
+              <div className="live" title={meta?.app.engine?.detail}>
+                <span className={`dot ${meta?.app.engine?.kind === 'asterisk' ? 'ok' : meta?.app.engine?.kind === 'cantus' ? 'warn' : 'bad'}`} />
                 {meta?.app.engine?.kind === 'cantus'
                   ? 'Running Cantus · AMI not used'
-                  : meta?.app.amiConfigured ? 'Asterisk AMI configured' : 'AMI not configured'}
+                  : meta?.app.engine?.kind === 'asterisk'
+                    ? (meta?.app.amiConfigured ? 'Running Asterisk · AMI configured' : 'Running Asterisk · AMI not configured')
+                    : 'No engine running'}
               </div>
             </div>
           </aside>

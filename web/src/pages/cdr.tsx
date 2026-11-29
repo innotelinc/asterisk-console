@@ -159,9 +159,11 @@ export function CallsPage({ navigate }: { navigate: (h: string) => void }) {
         <div className="grow">
           <h1>Call activity</h1>
           <p>
-            {tick?.engine === 'cantus'
-              ? 'Cantus is the running engine: channel events are Asterisk\u2019s, so nothing is streamed here.'
-              : 'Live channel state, streamed from the server every 4 seconds.'}
+            {tick?.engine === 'asterisk'
+              ? 'Live channel state, streamed from the server every 4 seconds.'
+              : tick?.engine === 'cantus'
+                ? 'Cantus is the running engine: channel events are Asterisk\u2019s, so nothing is streamed here.'
+                : 'No engine is running, so there are no channel events to stream.'}
           </p>
         </div>
         <div className="page-actions">

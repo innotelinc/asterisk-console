@@ -18,7 +18,11 @@ export type EngineVersion = { id: string; label: string; image: string; release:
 /** Which engine the switch runs, and the containers it started for it. */
 export type EngineChoice = 'asterisk' | 'cantus';
 export type EngineState = {
-  kind: EngineChoice;
+  /** Running now; null when neither engine is up. */
+  kind: EngineChoice | null;
+  /** What the switch is set to run, which can differ from `kind`. */
+  requested: EngineChoice;
+  running: { kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
   engines: { id: EngineChoice; label: string; blurb: string }[];
   cantus: {
     image: string;
@@ -52,8 +56,11 @@ export type Entity = {
 export type Meta = {
   app: {
     name: string; version: string; asteriskConfigDir: string; amiConfigured: boolean;
-    /** Which engine is running; pages that only work against Asterisk read this. */
-    engine: { kind: EngineChoice; label: string };
+    /**
+     * Which engine is running, read from container state. `kind` is null when
+     * nothing is up; `requested` is what was chosen.
+     */
+    engine: { kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
     seeded: boolean; setupCompleted: boolean;
   };
   nav: { id: string; label: string; items: { key?: string; entity?: string; label: string; icon: string }[] }[];

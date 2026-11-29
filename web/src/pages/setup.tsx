@@ -80,7 +80,8 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
     try {
       const next = await api.engineState();
       setEngine(next);
-      if (next.kind) setKind(next.kind);
+      // The selected engine is the choice; `kind` is what is running right now.
+      if (next.requested) setKind(next.requested);
       // Only an Asterisk install has an AMI host to hand back to the wizard.
       if (next.install.phase === 'done' && next.kind === 'asterisk' && next.settings.ami_host) {
         onInstalled({ host: next.settings.ami_host, port: next.settings.ami_port || '5038', user: next.settings.ami_user });
@@ -177,6 +178,19 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
       </div>
       <div className="tiny faint">{(engine?.engines || []).find((choice) => choice.id === kind)?.blurb}</div>
 
+      <div className={`alert ${engine?.kind ? 'info' : 'error'}`}>
+        <Icon name={engine?.kind ? 'CircleCheck' : 'CircleX'} size={15} />
+        <div>
+          <strong>Running: {engine?.label || 'nothing'}</strong>
+          {' '}— {engine?.detail || 'the console has not read container state yet.'}
+          {engine && engine.kind !== engine.requested && (
+            <div className="tiny" style={{ marginTop: 4 }}>
+              Set to {engine.requested === 'cantus' ? 'Cantus' : 'Asterisk'}, which is not what is running.
+            </div>
+          )}
+        </div>
+      </div>
+
       {kind === 'cantus' && (
         <div style={{ display: 'grid', gap: 12 }}>
           <div className="form-grid">
@@ -192,7 +206,7 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
             <Field label="Start" hint="Asterisk is stopped first. Routes stay in Cantus; the console does not write them.">
               <button className="btn primary" type="button" onClick={install} disabled={busy || running || !engine}>
                 {running ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Play" size={15} />}
-                {engine?.kind === 'cantus' ? 'Restart Cantus' : 'Switch to Cantus'}
+                {engine?.kind === 'cantus' ? 'Restart Cantus' : 'Start Cantus'}
               </button>
             </Field>
           </div>

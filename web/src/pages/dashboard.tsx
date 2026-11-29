@@ -31,9 +31,9 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
   const k = data.kpis;
   const sys = tick?.system || data.system;
   const calls = tick?.calls || [];
-  const cantus = meta.app.engine?.kind === 'cantus';
-  // AMI belongs to Asterisk. Under Cantus there is no link to report on, however
-  // a leftover socket from before the switch may still answer.
+  const cantus = meta.app.engine?.kind !== 'asterisk';
+  // AMI belongs to Asterisk. Without Asterisk running there is no link to report
+  // on, however a leftover socket from before the switch may still answer.
   const amiOk = !cantus && (tick?.ami?.connected ?? data.ami?.connected);
 
   return (
@@ -181,7 +181,7 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
             <span
               className={`dot ${amiOk ? 'ok' : 'warn'}`}
               title={cantus
-                ? 'Cantus is the running engine; there is no AMI link'
+                ? (meta.app.engine?.detail || 'No Asterisk is running, so there is no AMI link')
                 : amiOk ? 'AMI connected' : 'AMI not configured'}
             />
           </div>
@@ -193,7 +193,13 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
               <div className="bar-fill" style={{ width: `${sys.memoryPct}%`, background: sys.memoryPct > 85 ? 'var(--danger)' : 'var(--accent)' }} />
             </div>
             <HealthRow icon="Database" label="Storage" value="SQLite (WAL)" />
-            <HealthRow icon="Asterisk" label="Voice engine" value={cantus ? 'Cantus (no AMI)' : 'Asterisk'} />
+            <HealthRow
+              icon="Asterisk"
+              label="Voice engine"
+              value={meta.app.engine?.kind === 'asterisk'
+                ? 'Asterisk'
+                : meta.app.engine?.kind === 'cantus' ? 'Cantus (no AMI)' : 'None running'}
+            />
             <HealthRow icon="Boxes" label="Modules" value={`${meta.modules.length} consolidated`} />
           </div>
         </div>

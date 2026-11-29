@@ -9,8 +9,10 @@ import { AudioField, NewRecordingButton, ReplaceRecordingButton } from '../lib/a
 import { IvrMenuField } from '../lib/ivr-menu';
 
 export default function EntityPage({ name, meta, session }: { name: string; meta: Meta; session: Session }) {
-  // Records still save under Cantus; what changes is that nothing compiles them.
-  const cantus = meta.app.engine?.kind === 'cantus';
+  // Records still save whatever is running; what changes is whether anything
+  // compiles them. Nothing does unless Asterisk is the engine that is up.
+  const compiling = meta.app.engine?.kind === 'asterisk';
+  const cantus = meta.app.engine?.kind !== 'asterisk';
   const entity: Entity | undefined = meta.entities[name];
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -161,9 +163,9 @@ export default function EntityPage({ name, meta, session }: { name: string; meta
           <p>
             {total} {total === 1 ? 'record' : 'records'}
             {entity.configFile
-              ? (cantus
-                ? ` · stored for ${entity.configFile}, not compiled while Cantus runs`
-                : ` · compiled into ${entity.configFile}`)
+              ? (compiling
+                ? ` · compiled into ${entity.configFile}`
+                : ` · stored for ${entity.configFile}, not compiled while ${meta.app.engine?.kind === 'cantus' ? 'Cantus runs' : 'no engine is up'}`)
               : ''}
           </p>
         </div>

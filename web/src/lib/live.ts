@@ -3,7 +3,8 @@ import { createContext, useContext } from 'react';
 export type Tick = {
   at: string;
   /** The engine that produced this tick; channel events only exist for Asterisk. */
-  engine?: 'asterisk' | 'cantus';
+  engine?: 'asterisk' | 'cantus' | null;
+  engineDetail?: string;
   system: any;
   ami: any;
   calls: any[];
