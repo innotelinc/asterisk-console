@@ -146,6 +146,30 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
                       </div>
                     ))}
 
+                    {unit.file ? (
+                      <div className="col" style={{ gap: 4 }}>
+                        <div className="tiny">
+                          <span className="muted">Provisioning file</span>{' '}
+                          <span className="mono">{unit.file.name}</span>
+                        </div>
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <a className="btn" href={unit.file.downloadUrl} download={unit.file.name}>
+                            <Icon name="Download" size={15} /> Download
+                          </a>
+                          {unit.file.deviceUrl ? (
+                            <CopyButton
+                              text={`${window.location.origin}${unit.file.deviceUrl}`}
+                              label="Copy device URL"
+                            />
+                          ) : (
+                            <span className="tiny muted">
+                              Set a provisioning token (Advanced Settings → Asterisk) so the unit can fetch this itself.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
                     {unit.warnings.map((warning) => (
                       <div key={warning} className="tiny" style={{ color: 'var(--warn)' }}>
                         <Icon name="AlertTriangle" size={12} /> {warning}

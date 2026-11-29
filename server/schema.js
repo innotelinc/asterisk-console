@@ -700,6 +700,13 @@ export const SETTINGS_GROUPS = [
       { key: 'ami_user', label: 'AMI user', type: 'text', default: '' },
       { key: 'ami_secret', label: 'AMI secret', type: 'password', default: '' },
       { key: 'ast_config_dir', label: 'Config output directory', type: 'text', default: '/etc/asterisk' },
+      {
+        key: 'provision_token',
+        label: 'Device provisioning token',
+        type: 'password',
+        default: '',
+        help: 'Gates the URL an adapter fetches its config from: /provision/<token>/<file>. Generated on first start when empty. It is a bearer secret — the file it serves contains the line’s SIP password — so rotate it if it leaks and re-point the units.'
+      },
       { key: 'pbx_sip_port', label: 'SIP port', type: 'number', default: 5060 },
       { key: 'pbx_external_address', label: 'Public address for NAT', type: 'text', default: '', help: 'Set when phones or trunks reach this PBX across NAT; empty means no external address is written.' },
       { key: 'pbx_rtp_start', label: 'RTP start port', type: 'number', default: 10000 },

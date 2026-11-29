@@ -27,7 +27,8 @@ import {
 } from './asterisk.js';
 import { recordInboundFax, deliverFax } from './fax.js';
 import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
-import { buildAdapterPanels } from './adapters.js';
+import { buildAdapterPanels, normaliseMac } from './adapters.js';
+import { buildProvisioningFile, macFromFilename } from './provisioning.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -47,6 +48,12 @@ const HOST = process.env.HOST || '0.0.0.0';
 const WEB_DIST = join(__dirname, '..', 'web', 'dist');
 
 ensureSchema();
+
+// A device has no session to present, so the only thing standing between its
+// config file and the internet is this token in the URL. Generated once, on first
+// start, and kept: rotating it invalidates every unit's provisioning URL, which is
+// exactly what a rotation should do.
+if (!getSetting('provision_token')) setSetting('provision_token', randomBytes(18).toString('base64url'));
 
 const SCHEMA_VERSION = '1.0.0';
 const app = express();
@@ -262,6 +269,9 @@ function apiKeyFromToken(token) {
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (PUBLIC_PATHS.includes(req.path)) return next();
+  // Provisioning files are fetched by the unit itself, which cannot hold a
+  // session; the token in the path is the credential and the route checks it.
+  if (req.path.startsWith('/provision/')) return next();
 
   const token = tokenFromRequest(req);
   if (token) {
@@ -356,9 +366,71 @@ app.get('/api/adapters', (req, res) => {
       extensions,
       sipHost: String(settings.pbx_external_address || '').trim() || req.hostname,
       sipPort: Number(settings.pbx_sip_port) || 5060,
-      includeSecrets: req.session.role !== 'readonly'
+      includeSecrets: req.session.role !== 'readonly',
+      provisioningToken: getSetting('provision_token')
     })
   );
+});
+
+/**
+ * Build one unit's vendor file from the rows as they are now.
+ *
+ * The address written is the same one the panel shows, so a file and the sheet
+ * beside it cannot disagree about where the unit should register.
+ */
+function provisioningFor(row, req) {
+  const settings = getSettings();
+  return buildProvisioningFile({
+    modelId: row.model,
+    row,
+    extensions: getDb().prepare('SELECT id, extension, name, secret, enabled FROM extensions').all(),
+    sipHost: String(settings.pbx_external_address || '').trim() || req.hostname,
+    sipPort: Number(settings.pbx_sip_port) || 5060
+  });
+}
+
+/** The same file, downloaded by an operator who is signed in. */
+app.get('/api/adapters/:id/provisioning', (req, res) => {
+  const row = getDb().prepare('SELECT * FROM adapters WHERE id = ?').get(Number(req.params.id) || 0);
+  if (!row) return res.status(404).json({ error: 'No adapter with that id' });
+  const file = provisioningFor(row, req);
+  if (!file.ok) return res.status(422).json({ error: file.error });
+  res.setHeader('Content-Type', `${file.contentType}; charset=utf-8`);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file.body);
+});
+
+/**
+ * What a device fetches: /provision/<token>/cfg<mac>.xml or /provision/<token>/<mac>.cfg.
+ *
+ * A wrong token and an unknown MAC both answer 404 with the same body, so the URL
+ * cannot be used to find out which MACs exist. Nothing is served for a disabled
+ * adapter: an operator switching a unit off has to also stop it fetching config.
+ */
+app.get('/provision/:token/:file', (req, res) => {
+  const expected = getSetting('provision_token');
+  const presented = String(req.params.token || '');
+  const same =
+    expected &&
+    presented.length === expected.length &&
+    timingSafeEqual(Buffer.from(presented), Buffer.from(expected));
+  if (!same) return res.status(404).type('text/plain').send('Not found');
+
+  const mac = macFromFilename(req.params.file);
+  const row = mac
+    ? getDb()
+        .prepare('SELECT * FROM adapters')
+        .all()
+        .find((adapter) => normaliseMac(adapter.mac) === mac)
+    : null;
+  if (!row || row.enabled === 0 || row.enabled === false) return res.status(404).type('text/plain').send('Not found');
+
+  const file = provisioningFor(row, req);
+  if (!file.ok) return res.status(422).type('text/plain').send(file.error);
+  res.setHeader('Content-Type', `${file.contentType}; charset=utf-8`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file.body);
 });
 
 // ---------------------------------------------------------------------------

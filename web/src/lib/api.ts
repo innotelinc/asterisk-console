@@ -54,6 +54,13 @@ export type AdapterLine = {
   port: number;
   fields: { key: string; value: string }[];
 };
+/** The vendor file a unit fetches, and where from. */
+export type AdapterFile = {
+  name: string;
+  downloadUrl: string;
+  /** Null until a provisioning token exists, since the device has no session. */
+  deviceUrl: string | null;
+};
 /** A unit on a shelf: its MAC, its slots, and anything wrong with them. */
 export type AdapterUnit = {
   id: number;
@@ -66,6 +73,7 @@ export type AdapterUnit = {
   slots: { label: string; line: AdapterLine | null }[];
   configured: number;
   warnings: string[];
+  file: AdapterFile | null;
 };
 /** One of the three model panels: HT802, DP750, T54W. */
 export type AdapterModelPanel = {
@@ -77,6 +85,8 @@ export type AdapterModelPanel = {
   lineLabels: string[];
   blurb: string;
   setup: string[];
+  /** Vendor file format: 'xml' for Grandstream, 'cfg' for Yealink. */
+  format: string;
   count: number;
   units: AdapterUnit[];
 };
@@ -87,6 +97,7 @@ export type AdapterPanels = {
   extensionCount: number;
   unrecognisedModels: number;
   units: number;
+  provisioningTokenSet: boolean;
 };
 /** One thing the switch needs before a real fax will arrive, asked of the switch. */
 export type FaxCheck = { id: string; label: string; status: 'ok' | 'fail' | 'unknown'; detail: string };
