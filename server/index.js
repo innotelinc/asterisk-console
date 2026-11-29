@@ -31,6 +31,10 @@ import { buildAdapterPanels, normaliseMac } from './adapters.js';
 import { buildProvisioningFile, macFromFilename } from './provisioning.js';
 import { setupSettingUpdates } from './setup.js';
 import {
+  CARRIER_PRESETS, applyCarrierPlan, buildCarrierPlan, carrierSettings, saveCarrierSettings
+} from './carrier-setup.js';
+import { RESET_TABLES, resetSystem, resetTable } from './system-reset.js';
+import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
   startEngineContainer, stopEngineContainer,
@@ -774,10 +778,17 @@ app.get('/api/setup', (req, res) => {
   }
   const values = getSettings();
   if (req.session.role === 'readonly') delete values.ami_secret;
+  const carrier = carrierSettings();
   res.json({
     completed: getSetting('setup_completed') === '1',
     adminExists: adminExists(),
     counts,
+    // The carrier the wizard created, so re-running setup can show what it made
+    // instead of an empty form. Its secret is admin-only, as AMI's is.
+    carrier: {
+      presets: CARRIER_PRESETS,
+      saved: req.session.role === 'readonly' ? { ...carrier, secret: '' } : carrier
+    },
     settings: {
       pbx_name: values.pbx_name || '',
       pbx_timezone: values.pbx_timezone || 'UTC',
@@ -993,18 +1004,55 @@ app.post('/api/setup/engine/stop', requireRole('admin'), async (req, res, next) 
 });
 
 app.post('/api/setup/complete', requireRole('admin'), (req, res) => {
+  const body = req.body || {};
   // The offered version ids are passed in so the stored line is always one the
   // picker can show again.
-  const updates = setupSettingUpdates(req.body || {}, {
+  const updates = setupSettingUpdates(body, {
     engineVersions: ENGINE_VERSIONS.map((v) => v.id)
   });
+
+  // A carrier is validated before anything is written: a form the server
+  // refuses must not leave the wizard half-saved.
+  const carrier = body.carrier && String(body.carrier.host || '').trim() ? body.carrier : null;
+  const carrierPlan = carrier ? buildCarrierPlan(carrier) : null;
+  if (carrierPlan?.error) return res.status(400).json({ error: carrierPlan.error });
+
   const saved = Object.keys(updates);
   for (const [key, value] of Object.entries(updates)) setSetting(key, value);
+
+  // One carrier choice becomes the trunk, the outbound route, the numbers and
+  // an inbound route per number, so the switch can dial out and answer.
+  let provisioned = null;
+  if (carrierPlan) {
+    saveCarrierSettings(carrier);
+    provisioned = applyCarrierPlan(carrierPlan.plan);
+  }
+
   setSetting('setup_completed', '1');
   // The AMI client holds a socket opened with the old credentials.
   if (saved.some((key) => key.startsWith('ami_'))) restartAmi();
-  audit({ actor: req.session.username, action: 'setup_complete', entity: 'settings', detail: saved, ip: req.ip });
-  res.json({ ok: true, values: getSettings() });
+  audit({ actor: req.session.username, action: 'setup_complete', entity: 'settings', detail: { saved, carrier: provisioned }, ip: req.ip });
+  res.json({ ok: true, values: getSettings(), carrier: provisioned });
+});
+
+// Emptying the system: the operator names the record sets that go, and may ask
+// for the carrier records to come back from the form the wizard saved. Users,
+// settings and the audit log are not reachable from here.
+app.get('/api/system/reset', requireRole('admin'), (req, res) => {
+  res.json({ tables: RESET_TABLES, carrier: { ...carrierSettings(), secret: undefined } });
+});
+
+app.post('/api/system/reset', requireRole('admin'), (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const clear = (Array.isArray(body.clear) ? body.clear : []).filter((id) => resetTable(id));
+    if (!clear.length && !body.rebuild) {
+      return res.status(400).json({ error: 'Choose at least one set of records to clear, or ask for the carrier records to be rebuilt.' });
+    }
+    const result = resetSystem({ clear, rebuild: Boolean(body.rebuild) });
+    audit({ actor: req.session.username, action: 'system_reset', entity: 'settings', detail: { ...result }, ip: req.ip });
+    res.json(result);
+  } catch (err) { next(err); }
 });
 
 // ---------------------------------------------------------------------------

@@ -31,6 +31,11 @@ const STEPS = [
     blurb: 'Optional. One working extension is enough to test a dialplan end to end.'
   },
   {
+    id: 'carrier',
+    title: 'Carrier & numbers',
+    blurb: 'Optional. One carrier choice becomes the trunk, the outbound route, a DID per number and an inbound route per number.'
+  },
+  {
     id: 'review',
     title: 'Review and finish',
     blurb: 'Settings are stored in the database. Generated configuration is only written when you apply it.'
@@ -70,9 +75,12 @@ function EngineInstaller({
   onChoice
 }: {
   onInstalled: (values: { host: string; port: string; user: string; secret: string; configDir: string }) => void;
-  // `installed` is whether a container already exists: the review row must not
-  // promise a version that is only a plan.
-  onChoice: (choice: { kind: EngineChoice; label: string; version: string; installed: boolean }) => void;
+  // `installed` means a container for *this* line exists: the review row must
+  // not promise a version that is only a plan, or one a different line runs.
+  onChoice: (choice: {
+    kind: EngineChoice; label: string; version: string;
+    installed: boolean; installedVersion: string; running: boolean;
+  }) => void;
 }) {
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [kind, setKind] = useState<EngineChoice>('asterisk');
@@ -172,10 +180,19 @@ function EngineInstaller({
   const choiceLabel = kind === 'cantus'
     ? 'Cantus'
     : (engine?.versions.find((v) => v.id === version)?.label || `Asterisk ${version}`);
-  const installed = kind === 'cantus' ? engine?.kind === 'cantus' : Boolean(engine?.installed);
+  const installedVersion = engine?.installed ? String(engine.installed.version || '') : '';
+  // Choosing 24 while a 22 container runs is not 24 installed: compare the line
+  // the container reports, not merely that some container exists.
+  const installed = kind === 'cantus'
+    ? engine?.kind === 'cantus'
+    : Boolean(installedVersion) && installedVersion.split('.')[0] === version;
+  const engineRunning = kind === 'cantus' ? engine?.kind === 'cantus' : Boolean(engine?.installed?.running);
   useEffect(() => {
-    onChoice({ kind, label: choiceLabel, version: kind === 'asterisk' ? version : '', installed });
-  }, [kind, choiceLabel, version, installed]);
+    onChoice({
+      kind, label: choiceLabel, version: kind === 'asterisk' ? version : '',
+      installed, installedVersion, running: engineRunning
+    });
+  }, [kind, choiceLabel, version, installed, installedVersion, engineRunning]);
 
   // Fetched when the disclosure opens: it is only interesting on a host whose
   // rolling registry image is an older release than the line is on.
@@ -458,7 +475,16 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
   const [createdExt, setCreatedExt] = useState<string | null>(null);
   const [amiTest, setAmiTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [amiMode, setAmiMode] = useState<'external' | 'install'>('external');
-  const [engineChoice, setEngineChoice] = useState<{ kind: EngineChoice; label: string; version: string; installed: boolean } | null>(null);
+  const [engineChoice, setEngineChoice] = useState<{
+    kind: EngineChoice; label: string; version: string;
+    installed: boolean; installedVersion: string; running: boolean;
+  } | null>(null);
+  // The carrier step: one form that becomes a trunk, an outbound route, the DID
+  // records and an inbound route per number.
+  const [carrier, setCarrier] = useState({
+    enabled: false, preset: 'voipms', label: '', host: '', port: '5060',
+    username: '', secret: '', numbers: '', destination: ''
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { push } = useToast();
@@ -468,6 +494,20 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
       try {
         const s = await api.setupState();
         setState(s);
+        const saved = s.carrier?.saved;
+        if (saved && saved.host) {
+          setCarrier({
+            enabled: true,
+            preset: saved.preset || 'voipms',
+            label: saved.label || '',
+            host: saved.host || '',
+            port: String(saved.port || '5060'),
+            username: saved.username || '',
+            secret: saved.secret || '',
+            numbers: Array.isArray(saved.numbers) ? saved.numbers.join(', ') : String(saved.numbers || ''),
+            destination: saved.destination || ''
+          });
+        }
         setValues((current) => ({
           ...current,
           ...s.settings,
@@ -542,9 +582,34 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
       // server leaves the stored line alone.
       await api.completeSetup({
         ...values,
-        engine_version: engineChoice?.kind === 'asterisk' ? engineChoice.version : ''
+        engine_version: engineChoice?.kind === 'asterisk' ? engineChoice.version : '',
+        // One carrier choice becomes the trunk, the outbound route, a DID and an
+        // inbound route per number; null means the operator skipped it.
+        carrier: carrier.enabled ? {
+          ...carrier,
+          destination: carrier.destination || (createdExt ? createdExt.split(' · ')[0] : '')
+        } : null
       });
-      push('Setup complete');
+
+      // Start what the wizard just configured: an engine that is installed but
+      // stopped is started, and a console with none installs the line the review
+      // row named. A refusal here must not read as a setup that failed.
+      let note = 'Setup complete';
+      try {
+        if (engineChoice?.kind === 'cantus') {
+          if (!engineChoice.running) { await api.installEngine('', 'cantus'); note += '; Cantus is starting'; }
+        } else if (engineChoice) {
+          if (engineChoice.installed) {
+            if (!engineChoice.running) { await api.startEngine(); note += '; engine started'; }
+          } else {
+            await api.installEngine(engineChoice.version, 'asterisk');
+            note += `; installing Asterisk ${engineChoice.version}`;
+          }
+        }
+      } catch (engineErr: any) {
+        note = `Setup complete, but the engine did not start: ${engineErr.message || engineErr}`;
+      }
+      push(note);
       onDone();
     } catch (err: any) {
       setError(err.message || 'Setup could not be saved');
@@ -680,7 +745,9 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                       && prev.kind === next.kind
                       && prev.label === next.label
                       && prev.version === next.version
-                      && prev.installed === next.installed ? prev : next))}
+                      && prev.installed === next.installed
+                      && prev.installedVersion === next.installedVersion
+                      && prev.running === next.running ? prev : next))}
                     onInstalled={(values) => {
                       set({
                         ami_host: values.host,
@@ -804,6 +871,112 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
             )}
 
             {step === 3 && (
+              <div style={{ display: 'grid', gap: 12 }}>
+                <div className="alert info">
+                  <Icon name="Cable" size={15} />
+                  <div>
+                    One carrier choice writes four records at once: a PJSIP trunk, an outbound route that sends calls to it,
+                    a DID for each number, and an inbound route that lands each number on the destination below. Without it
+                    the switch has no way to dial out or answer.
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    className={`btn ${carrier.enabled ? 'primary' : ''}`}
+                    type="button"
+                    onClick={() => setCarrier((c) => ({ ...c, enabled: true }))}
+                  >
+                    <Icon name="Cable" size={15} /> Create carrier records
+                  </button>
+                  <button
+                    className={`btn ${carrier.enabled ? '' : 'primary'}`}
+                    type="button"
+                    onClick={() => setCarrier((c) => ({ ...c, enabled: false }))}
+                  >
+                    <Icon name="CircleSlash" size={15} /> Skip
+                  </button>
+                </div>
+                {carrier.enabled && (
+                  <div className="form-grid">
+                    <Field
+                      label="Carrier"
+                      hint={(state?.carrier?.presets || []).find((p) => p.id === carrier.preset)?.note}
+                    >
+                      <select
+                        className="input"
+                        value={carrier.preset}
+                        onChange={(e) => {
+                          const preset = (state?.carrier?.presets || []).find((p) => p.id === e.target.value);
+                          setCarrier((c) => ({ ...c, preset: e.target.value, host: preset?.host || c.host }));
+                        }}
+                      >
+                        {(state?.carrier?.presets || []).map((p) => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="SIP server" hint="Hostname or IP the trunk registers with.">
+                      <input
+                        className="input"
+                        value={carrier.host}
+                        onChange={(e) => setCarrier((c) => ({ ...c, host: e.target.value }))}
+                        placeholder="atlanta.voip.ms"
+                      />
+                    </Field>
+                    <Field label="Label" hint="Names the trunk and the route; generated from the carrier when empty.">
+                      <input
+                        className="input"
+                        value={carrier.label}
+                        onChange={(e) => setCarrier((c) => ({ ...c, label: e.target.value }))}
+                        placeholder="VoIP.ms"
+                      />
+                    </Field>
+                    <Field
+                      label="Username"
+                      hint={(state?.carrier?.presets || []).find((p) => p.id === carrier.preset)?.usernameHint}
+                    >
+                      <input
+                        className="input"
+                        value={carrier.username}
+                        onChange={(e) => setCarrier((c) => ({ ...c, username: e.target.value }))}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field label="Password" hint="Stored on the trunk record; the console never shows it again.">
+                      <input
+                        className="input"
+                        type="password"
+                        value={carrier.secret}
+                        onChange={(e) => setCarrier((c) => ({ ...c, secret: e.target.value }))}
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                    <Field label="Numbers" hint="One per line or comma separated. Each gets a DID row and an inbound route.">
+                      <textarea
+                        className="input"
+                        rows={3}
+                        value={carrier.numbers}
+                        onChange={(e) => setCarrier((c) => ({ ...c, numbers: e.target.value }))}
+                        placeholder="+14132642700"
+                      />
+                    </Field>
+                    <Field
+                      label="Send inbound calls to"
+                      hint="An extension number. Empty means the first enabled extension."
+                    >
+                      <input
+                        className="input"
+                        value={carrier.destination}
+                        onChange={(e) => setCarrier((c) => ({ ...c, destination: e.target.value }))}
+                        placeholder={createdExt ? createdExt.split(' · ')[0] : '101'}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === 4 && (
               <div style={{ display: 'grid', gap: 10 }}>
                 {[
                   ['System name', values.pbx_name || '—'],
@@ -815,6 +988,9 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                     : amiReady
                       ? `Existing PBX at ${values.ami_host}:${values.ami_port || 5038} as ${values.ami_user}`
                       : 'Not configured (offline mode)'],
+                  ['Carrier', carrier.enabled
+                    ? `${carrier.host || 'no host yet'} · ${carrier.numbers.split(/[\s,;]+/).filter(Boolean).length} number(s)`
+                    : 'Not created'],
                   ['First extension', createdExt || 'Not created']
                 ].map(([label, value]) => (
                   <div key={label} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
@@ -847,6 +1023,9 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
             {step === 2 && !createdExt && (
               <button className="btn" type="button" onClick={() => { setError(''); setStep(3); }}>Skip</button>
             )}
+            {step === 3 && (
+              <button className="btn" type="button" onClick={() => { setError(''); setStep(4); }}>Skip</button>
+            )}
             {step === 0 && (
               <button className="btn primary" type="button" onClick={() => { setError(''); setStep(1); }} disabled={!values.pbx_name.trim()}>
                 Continue<Icon name="ArrowRight" size={15} />
@@ -869,6 +1048,11 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
               </button>
             )}
             {step === 3 && (
+              <button className="btn primary" type="button" onClick={() => { setError(''); setStep(4); }}>
+                Continue<Icon name="ArrowRight" size={15} />
+              </button>
+            )}
+            {step === 4 && (
               <button className="btn primary" type="button" onClick={finish} disabled={busy}>
                 {busy ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Check" size={15} />}
                 Finish setup

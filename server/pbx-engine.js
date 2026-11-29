@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { getSetting, setSetting } from './db.js';
 import { classifyEngine } from './engine-state.js';
 import { testAmiConnection, restartAmi } from './asterisk.js';
+import { powerDecision } from './engine-power.js';
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 
@@ -583,20 +584,13 @@ export function startEngineInstall(version) {
  * not an error: a first-run console has no container until Install is pressed.
  */
 export async function startEngineContainer() {
-  if (!dockerAvailable()) {
-    return {
-      started: false,
-      needsDocker: true,
-      error: `No Docker endpoint at ${dockerEndpointLabel()}. Start it on the host, or give the console a Docker socket or proxy.`
-    };
-  }
-  const existing = await findContainer().catch(() => null);
-  if (!existing) {
-    return { started: false, error: 'No Asterisk container exists yet. Install a version first; this button starts the one the console made.' };
-  }
-  if (existing.State === 'running') return { started: true, alreadyRunning: true };
+  const reachable = dockerAvailable();
+  const container = reachable ? await findContainer().catch(() => null) : null;
+  const decision = powerDecision('start', { docker: reachable, dockerLabel: dockerEndpointLabel(), container });
+  if (!decision.ok) return { started: false, ...decision };
+  if (decision.alreadyRunning) return { started: true, alreadyRunning: true };
 
-  await docker('POST', `/containers/${existing.Id}/start`);
+  await docker('POST', `/containers/${container.Id}/start`);
   // The AMI client may still be holding the socket it opened while the engine
   // was down; reconnect so the console reports the engine, not its last attempt.
   restartAmi();
@@ -610,18 +604,13 @@ export async function startEngineContainer() {
  * what install does, and that is the only path that rewrites the configuration.
  */
 export async function stopEngineContainer() {
-  if (!dockerAvailable()) {
-    return {
-      stopped: false,
-      needsDocker: true,
-      error: `No Docker endpoint at ${dockerEndpointLabel()}. Stop it on the host, or give the console a Docker socket or proxy.`
-    };
-  }
-  const existing = await findContainer().catch(() => null);
-  if (!existing) return { stopped: false, error: 'No Asterisk container exists, so there is nothing to stop.' };
-  if (existing.State !== 'running') return { stopped: true, alreadyStopped: true };
+  const reachable = dockerAvailable();
+  const container = reachable ? await findContainer().catch(() => null) : null;
+  const decision = powerDecision('stop', { docker: reachable, dockerLabel: dockerEndpointLabel(), container });
+  if (!decision.ok) return { stopped: false, ...decision };
+  if (decision.alreadyStopped) return { stopped: true, alreadyStopped: true };
 
-  await docker('POST', `/containers/${existing.Id}/stop?t=10`);
+  await docker('POST', `/containers/${container.Id}/stop?t=10`);
   return { stopped: true };
 }
 

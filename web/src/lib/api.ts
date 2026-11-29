@@ -2,10 +2,18 @@
 
 export type Session = { sub: number; username: string; name: string; role: 'admin' | 'operator' | 'readonly' };
 /** State the first-run setup wizard starts from. */
+/** A carrier the wizard can prefill from, and what the operator typed last time. */
+export type CarrierPreset = { id: string; label: string; host: string; port: number; usernameHint: string; note: string };
+export type CarrierSaved = {
+  preset: string; label: string; host: string; port: string;
+  username: string; secret: string; numbers: string[] | string; destination: string;
+};
+
 export type SetupState = {
   completed: boolean;
   adminExists: boolean;
   counts: Record<string, number>;
+  carrier?: { presets: CarrierPreset[]; saved: CarrierSaved };
   settings: {
     pbx_name: string; pbx_timezone: string; pbx_language: string;
     ami_host: string; ami_port: string; ami_user: string; ami_secret: string;
@@ -194,7 +202,16 @@ export const api = {
 
   setupState: () => request<SetupState>('/api/setup'),
   completeSetup: (body: Record<string, any>) =>
-    request<{ ok: boolean }>('/api/setup/complete', { method: 'POST', body }),
+    request<{ ok: boolean; carrier?: any; values?: Record<string, any> }>('/api/setup/complete', { method: 'POST', body }),
+
+  // Emptying the system: what can go, and the carrier records the wizard saved.
+  resetInfo: () =>
+    request<{ tables: { id: string; label: string; detail: string }[]; carrier: CarrierSaved }>('/api/system/reset'),
+  resetSystem: (body: { clear: string[]; rebuild?: boolean }) =>
+    request<{
+      cleared: Record<string, number>; clearedTotal: number;
+      rebuilt: any; rebuildError: string | null;
+    }>('/api/system/reset', { method: 'POST', body }),
   testAmi: (body: { host: string; port: number | string; user: string; secret: string }) =>
     request<{ ok: boolean; error?: string }>('/api/setup/ami-test', { method: 'POST', body }),
   engineState: () => request<EngineState>('/api/setup/engine'),

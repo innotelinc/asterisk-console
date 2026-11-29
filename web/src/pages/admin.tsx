@@ -114,7 +114,120 @@ export function SettingsPage({ meta, session, navigate }: { meta: Meta; session:
           </div>
         </div>
       </div>
+
+      {!readOnly && <ResetSystemCard />}
     </>
+  );
+}
+
+/* ------------------------------------------------------------- reset system */
+/**
+ * Emptying the system, in the pieces an install is rebuilt from.
+ *
+ * The carrier records are the reason this is not one button: they are what a
+ * carrier form creates, so the card can put them back from the form the wizard
+ * saved instead of making the operator retype a trunk, a route and its numbers.
+ */
+function ResetSystemCard() {
+  const [tables, setTables] = useState<{ id: string; label: string; detail: string }[]>([]);
+  const [carrier, setCarrier] = useState<{ host: string } | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [rebuild, setRebuild] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const { push } = useToast();
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.resetInfo();
+        setTables(res.tables);
+        setCarrier(res.carrier || null);
+      } catch {
+        // The card hides itself rather than taking the settings page down with it.
+      }
+    })();
+  }, []);
+
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  const run = async () => {
+    try {
+      const res = await api.resetSystem({ clear: picked, rebuild });
+      const cleared = Object.entries(res.cleared)
+        .filter(([, n]) => Number(n) > 0)
+        .map(([table, n]) => `${table} ${n}`)
+        .join(', ');
+      push(`Reset: ${cleared || 'no rows to clear'}${res.rebuilt ? ' · carrier records rebuilt' : ''}`, 'ok');
+      if (res.rebuildError) push(`Carrier rebuild: ${res.rebuildError}`, 'error');
+      setPicked([]);
+      setRebuild(false);
+      setConfirming(false);
+    } catch (err: any) {
+      push(err.message || 'The reset did not run', 'error');
+    }
+  };
+
+  if (!tables.length) return null;
+
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-head">
+        <div className="grow">
+          <h3>Reset system</h3>
+          <p>Clear the records an install is rebuilt from. Users, settings and the audit log are never touched.</p>
+        </div>
+        <button className="btn danger" onClick={() => setConfirming(true)} disabled={!picked.length && !rebuild}>
+          <Icon name="Trash2" size={15} /> Reset…
+        </button>
+      </div>
+      <div className="card-body col">
+        {tables.map((t) => (
+          <label
+            key={t.id}
+            className="row"
+            style={{ gap: 10, alignItems: 'flex-start', padding: '6px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}
+          >
+            <input type="checkbox" checked={picked.includes(t.id)} onChange={() => toggle(t.id)} style={{ marginTop: 3 }} />
+            <span style={{ minWidth: 0 }}>
+              <span className="tiny">{t.label}</span>
+              <span className="tiny muted" style={{ display: 'block' }}>{t.detail}</span>
+            </span>
+          </label>
+        ))}
+        <label className="row" style={{ gap: 10, alignItems: 'flex-start', paddingTop: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={rebuild} onChange={() => setRebuild((v) => !v)} style={{ marginTop: 3 }} />
+          <span>
+            <span className="tiny">Rebuild the carrier records afterwards</span>
+            <span className="tiny muted" style={{ display: 'block' }}>
+              {carrier?.host
+                ? `Writes the trunk, outbound route, DIDs and inbound routes again from the saved carrier form (${carrier.host}).`
+                : 'No carrier form was saved by the wizard, so there is nothing to rebuild from.'}
+            </span>
+          </span>
+        </label>
+        <p className="tiny faint" style={{ marginTop: 8 }}>
+          This does not rewrite generated configuration: apply it from Config &amp; Dialplan afterwards if the switch
+          should lose the records too.
+        </p>
+      </div>
+
+      {confirming && (
+        <Confirm
+          title="Clear the selected records?"
+          message={
+            <>
+              {picked.length
+                ? `This deletes every record in: ${picked.map((id) => tables.find((t) => t.id === id)?.label || id).join(', ')}.`
+                : 'No record set is selected.'}
+              {rebuild ? ' The carrier records are written again afterwards.' : ''} This cannot be undone.
+            </>
+          }
+          confirmLabel="Clear records"
+          onConfirm={run}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </div>
   );
 }
 
