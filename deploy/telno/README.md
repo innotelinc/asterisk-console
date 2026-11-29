@@ -5,6 +5,37 @@ The deployment of `innotelinc/telno` branch **`archive/local-main-2026-10-29`**
 integration, not `main`. Review notes and smoke results are in the Cantus
 cutover plan (§8).
 
+## What runs on .53 today (2026-11-29)
+
+The cutover below is how the host got here; the live files have moved. Verified on
+the host:
+
+```
+container  telno            image telno:2026-11-29-p0011b-loud-secret   healthy
+compose    /opt/telno/docker-compose.yml    (project telno, host networking)
+tree       /opt/telno-src at a0749fc        the 368a013 checkout plus these patches
+health     /api/healthz 200                /data holds the legacy database and faxes
+```
+
+`/opt/telno` is the live deployment directory now, not the old app's: it holds
+the compose file, its dated backups and `ops/`, and **no source**, so
+`docker compose build` there has nothing to build. The image is built from the
+patched checkout, then its tag is pinned in the compose file:
+
+```sh
+docker build -t telno:<date>-<change> /opt/telno-src
+cd /opt/telno && docker compose up -d
+```
+
+The Asterisk layers are cached after the first build, so a source-only patch
+builds in minutes rather than the 30–60 of a cold build — that is how
+`p0008-0009b` and `p0011b` were made on 2026-11-29. `/opt/telno-deploy` still
+exists with the cutover compose, whose `TELNO_IMAGE` defaults to
+`telno:2026-11-28-voice-fix20`; it is not what runs.
+
+Sections below that name `/opt/telno-deploy` describe cutover day — use
+`/opt/telno` for the same commands today.
+
 Three files, all in this directory:
 
 | File | Purpose |
@@ -29,7 +60,7 @@ commands depend on it:
 | Old app's files | `/opt/telno/` — `docker-compose.yml` + `.env`; **leave in place**, rollback recreates from here |
 | Data volume | `telno_telno-data`, owned **1000:1000**, holds `control-plane.db` |
 | Branch checkout | `/opt/telno-src` at `368a013` (kept apart from `/opt/telno`) |
-| This deployment | `/opt/telno-deploy`, compose + `.env` copied from here |
+| This deployment | `/opt/telno`, after the cutover ran from `/opt/telno-deploy` (see *What runs on .53 today*) |
 | Host | Ubuntu 26.04, Docker 29.10, Compose v5.8, 39 GB free, `ufw` inactive |
 | In front | openresty terminating TLS, **not on .53** — `.53`'s WAN address is 73.68.203.71, but 443 is forwarded by the router to another LAN host, which is what serves `telno.innotel.site` today |
 | What .53 publishes | 8080 (the app) and 5060/udp + 5038/tcp + 10000-10100/udp (the switch); nothing on 443 |
@@ -39,8 +70,8 @@ Three consequences:
 - The old container owns the name `telno`, so the cutover **renames** it before
   `up -d`. Compose still adopts the renamed container — it carries the project
   labels — and **recreates** it as the new image, so `telno-legacy` does not
-  survive as a container. The `telno:latest` image and the volume do, and §6
-  reconstructs the old container from them with one `docker run`.
+  survive as a container. The old image and the volume did, and §6 reconstructs
+  the old container from one `docker run` (that image tag is gone now — see §6).
 - The new image runs as uid 999 and reuses that same volume, so the volume is
   chowned once at cutover, and chowned back to 1000:1000 before a rollback. A
   rollback that skips that step leaves the old app unable to write its database.
@@ -136,7 +167,8 @@ cp <this repo>/deploy/telno/docker-compose.53.yml .
 cp <this repo>/deploy/telno/docker-compose.53-preview.yml .
 cp <this repo>/deploy/telno/env.53 .env
 chmod 600 .env
-# The compose build context; /opt/telno is the old deployment and must stay put.
+# The compose build context. At cutover /opt/telno was the old app and stayed
+# put; today it is the live deployment directory (see the top of this file).
 echo 'TELNO_SRC=/opt/telno-src' >> .env
 ```
 
@@ -150,12 +182,15 @@ VoIP.ms answers a T.38 renegotiation with 488 and there is no mid-call fallback.
 No secret is in it: session/AMI keys generate on the volume, and VoIP.ms, Stripe
 and LLM keys belong in Settings → Vault.
 
-## 2a. Images come from CI, not from this host
+## 2a. Images: branch builds from CI, patched builds from here
 
 `.github/workflows/image.yml` in the telno repo builds on a runner and pushes to
 GHCR; the host only pulls. The builder on .53 stalls (base-image metadata for the
 full build, a two-file layered build and `docker commit` all hang), and the
-Asterisk compile is 30–60 minutes even where it works, so nothing is built here.
+Asterisk compile is 30–60 minutes even where it works, so a branch tag is pulled
+rather than built. A patched checkout is the exception: the Asterisk layers are
+cached, so `docker build` takes minutes, which is how the 2026-11-29 tags were
+made (see the top of this file).
 
 | Tag | Written by |
 | --- | --- |
@@ -509,8 +544,9 @@ existing estate keeps its rows; nothing else needs migrating.
 Any time before the volumes are deleted:
 
 ```bash
-cd /opt/telno-deploy
-docker compose -f docker-compose.53.yml down      # container gone, volumes kept
+cd /opt/telno                                     # the live compose (see the top)
+docker compose down                               # container gone, volumes kept
+# On cutover day this was: cd /opt/telno-deploy && docker compose -f docker-compose.53.yml down
 docker run --rm -v telno_telno-data:/d alpine:3.20 chown -R 1000:1000 /d
 
 # The old container was recreated by compose, so rebuild it from the image it
@@ -526,8 +562,10 @@ docker run -d --name telno --network host --restart unless-stopped \
   -e TELNO_TRUSTED_NETWORKS=127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 \
   telno:latest
 
-# Or, if /opt/telno still holds the old compose file:
-#   cd /opt/telno && docker compose up -d
+# The image above is a placeholder too: `telno:latest` is not on the host any
+# more. Use a tag `docker images | grep telno` shows that predates the cutover.
+# And /opt/telno no longer holds the old compose: `docker compose up -d` there
+# starts the current app, not the old one.
 ```
 
 Point the proxy back at the old app. **Never** `down -v` here: it deletes the
