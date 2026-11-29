@@ -271,6 +271,19 @@ application/octet-stream`, up to 12 MB) — the second is what the generated scr
 four-page TIFF is not escaped through JSON. Until `fax_inbound_token` is set in **Settings → Fax**
 the endpoint answers `401` to everyone; a signed-in operator may also post by session.
 
+### Fax preflight
+
+**Asterisk status → Fax preflight** asks the switch what it is missing, over AMI: `res_fax` plus a
+technology module, the `fax-<did>` context for every fax DID, the post script's mode, the token
+file, and whether the console answers at the configured URL. Checks that cannot be made say
+`unknown` and name the command to run on the switch, rather than reporting success — the config
+directory is only visible here when the console shares the volume. **Settings → Fax → Console URL**
+is what the switch is told to post to; `127.0.0.1` only works when both run on one host.
+
+The number, caller and page count travel as request **headers**, not query parameters: a caller ID
+arrives as `+1 (413) 364-2700`, and an unescaped space or plus in a URL either breaks it or silently
+changes the number the fax is filed under.
+
 Webhook deliveries carry `x-fax-event: fax.received` and, when `fax_webhook_secret` is set,
 `x-fax-signature: sha256=…`. That is the only transport: a hand-rolled SMTP client was removed
 rather than shipped untested against real relays. A destination that wants the fax by email can

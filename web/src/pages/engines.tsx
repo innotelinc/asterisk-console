@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type EngineState, type Meta } from '../lib/api';
+import { api, type EngineState, type FaxPreflight, type Meta } from '../lib/api';
 import { Badge, Icon } from '../lib/ui';
 
 /**
@@ -14,6 +14,21 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
   const [state, setState] = useState<EngineState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [preflight, setPreflight] = useState<FaxPreflight | null>(null);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const runPreflight = useCallback(async () => {
+    setChecking(true);
+    try {
+      setPreflight(await api.faxPreflight());
+      setPreflightError(null);
+    } catch (err) {
+      setPreflightError((err as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -110,6 +125,54 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
           )}
         </div>
       </div>
+
+      {focus === 'asterisk' && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <div className="card-head">
+            <div className="grow">
+              <h3>Fax preflight</h3>
+              <p>What the switch is missing before a real fax is sent — asked of the switch, not assumed from here</p>
+            </div>
+            <button className="btn" onClick={runPreflight} disabled={checking}>
+              {checking ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="ShieldCheck" size={14} />}
+              {checking ? 'Checking…' : 'Run preflight'}
+            </button>
+          </div>
+          <div className="card-body col">
+            {!preflight && !preflightError && (
+              <p className="tiny muted">
+                Checks res_fax and a technology module, the post script's mode, the token file, the dialplan context for
+                each fax DID, and whether the switch can reach this console. Needs AMI.
+              </p>
+            )}
+            {preflightError && <div className="alert bad"><Icon name="AlertTriangle" size={15} /><div>{preflightError}</div></div>}
+            {preflight && (
+              <>
+                <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                  <span className={`dot ${preflight.ok ? 'ok' : 'bad'}`} />
+                  <strong>{preflight.ok ? 'Ready to receive a fax' : 'Not ready — see the failures below'}</strong>
+                </div>
+                {preflight.checks.map((check) => (
+                  <div key={check.id} className="row" style={{ gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border)', alignItems: 'flex-start' }}>
+                    <Icon
+                      name={check.status === 'ok' ? 'Check' : check.status === 'unknown' ? 'Info' : 'X'}
+                      size={15}
+                      style={{ color: check.status === 'ok' ? 'var(--ok)' : check.status === 'unknown' ? 'var(--warn)' : 'var(--danger)', flex: '0 0 auto', marginTop: 2 }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="tiny">{check.label}</div>
+                      <div className="tiny muted">{check.detail}</div>
+                    </div>
+                  </div>
+                ))}
+                <p className="tiny muted" style={{ marginTop: 8 }}>
+                  Console URL the switch is told to use: <span className="mono">{preflight.consoleUrl}</span>
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

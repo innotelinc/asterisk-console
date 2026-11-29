@@ -420,6 +420,7 @@ git apply <this repo>/deploy/telno/patches/0003-import-purchased-dids.patch
 git apply <this repo>/deploy/telno/patches/0004-estate-console-login-ui.patch
 git apply <this repo>/deploy/telno/patches/0005-vendor-provisioning-configs.patch
 git apply <this repo>/deploy/telno/patches/0006-scif-app-bound-domains.patch
+git apply <this repo>/deploy/telno/patches/0007-modal-focus-keeps-caret.patch
 ```
 
 ### The SCIF app cannot reach the platform

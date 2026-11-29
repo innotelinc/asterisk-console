@@ -41,6 +41,9 @@ export type EngineState = {
   install: { phase: 'idle' | 'pulling' | 'configuring' | 'starting' | 'waiting' | 'done' | 'error'; message: string; error: string | null; startedAt: string | null; finishedAt: string | null };
   settings: { ami_host: string; ami_port: string; ami_user: string; ast_config_dir: string; engine_version: string };
 };
+/** One thing the switch needs before a real fax will arrive, asked of the switch. */
+export type FaxCheck = { id: string; label: string; status: 'ok' | 'fail' | 'unknown'; detail: string };
+export type FaxPreflight = { ok: boolean; consoleUrl: string; checks: FaxCheck[] };
 /** The paste-on-the-host install for a version, when the console has no socket. */
 export type EngineCommand = { version: string; command: string; compose: string };
 /** Whether Asterisk was told to re-read its music-on-hold classes, and why not. */
@@ -128,6 +131,7 @@ export const api = {
   testAmi: (body: { host: string; port: number | string; user: string; secret: string }) =>
     request<{ ok: boolean; error?: string }>('/api/setup/ami-test', { method: 'POST', body }),
   engineState: () => request<EngineState>('/api/setup/engine'),
+  faxPreflight: () => request<FaxPreflight>('/api/fax/preflight'),
   installEngine: (version: string, engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string; command?: string; compose?: string }>(
       '/api/setup/engine/install', { method: 'POST', body: { version, engine } }

@@ -672,7 +672,8 @@ export const SETTINGS_GROUPS = [
     group: 'Fax',
     items: [
       { key: 'fax_inbound_token', label: 'Inbound token', type: 'password', default: '', help: 'What the fax receiver presents as x-fax-token on POST /api/fax/inbound. Required: without it the endpoint refuses every request.' },
-      { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' }
+      { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' },
+      { key: 'fax_console_url', label: 'Console URL for the switch', type: 'text', default: '', help: 'Where the switch posts received faxes, e.g. http://192.168.1.53:8080. Empty means http://127.0.0.1:8080, which only works when the console and Asterisk share a host.' }
     ]
   },
   {

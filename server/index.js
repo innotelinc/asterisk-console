@@ -26,6 +26,7 @@ import {
   reloadMusicOnHold, testAmiConnection
 } from './asterisk.js';
 import { recordInboundFax, deliverFax } from './fax.js';
+import { faxPreflight } from './fax-preflight.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -659,7 +660,16 @@ const faxBytes = express.raw({
 app.post('/api/fax/inbound', faxBytes, async (req, res, next) => {
   try {
     const binary = Buffer.isBuffer(req.body);
-    const fields = binary ? req.query : req.body || {};
+    // The generated script sends the number, caller and pages as headers: a
+    // caller ID with a plus, spaces or brackets cannot corrupt a header, while
+    // it breaks or silently changes a query string.
+    const fields = binary
+      ? {
+          number: req.headers['x-fax-number'] || req.query.number,
+          from: req.headers['x-fax-from'] || req.query.from,
+          pages: req.headers['x-fax-pages'] || req.query.pages
+        }
+      : req.body || {};
     const expected = String(getSetting('fax_inbound_token', '') || '');
     const presented = String(req.headers['x-fax-token'] || (binary ? '' : req.body?.token) || '');
     const bySession = Boolean(req.session && hasRole(req.session, 'operator'));
@@ -691,6 +701,20 @@ app.post('/api/fax/inbound', faxBytes, async (req, res, next) => {
       fax: getDb().prepare('SELECT * FROM faxes WHERE id = ?').get(fax.id),
       delivery
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * What the switch is missing before a real fax is sent. Runs on the switch, not
+ * on the console: module state, file modes and reachability there are the things
+ * that decide whether a fax arrives.
+ */
+app.get('/api/fax/preflight', requireRole('operator'), async (req, res, next) => {
+  try {
+    const dids = getDb().prepare('SELECT number FROM dids WHERE fax_enabled = 1').all().map((row) => row.number);
+    res.json(await faxPreflight({ dids }));
   } catch (err) {
     next(err);
   }

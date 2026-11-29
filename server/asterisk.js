@@ -356,8 +356,17 @@ export function generateConfigs() {
         'fi',
         '[ -s "$FILE" ] || { echo "fax $DID: no file at $FILE" >&2; exit 1; }',
         'TOKEN=$(cat /etc/asterisk/fax-token 2>/dev/null)',
-        'CONSOLE="${FAX_CONSOLE_URL:-http://127.0.0.1:8080}"',
-        'curl -fsS -m 120 -X POST "$CONSOLE/api/fax/inbound?number=$DID&from=$FROM&pages=$PAGES" \\',
+        'CONSOLE="${FAX_CONSOLE_URL:-$(cat /etc/asterisk/fax-console-url 2>/dev/null)}"',
+        'CONSOLE="${CONSOLE:-http://127.0.0.1:8080}"',
+        '# The number, caller and page count travel as headers, not as query',
+        '# parameters: a caller ID arrives as "+1 (413) 364-2700" and an unescaped',
+        '# space, plus or bracket in a URL either breaks it or silently changes it.',
+        '# The body is the fax itself, so nothing here needs encoding at all.',
+        'FROM=$(printf "%s" "$FROM" | tr -d "\\r\\n")',
+        'curl -fsS -m 120 -X POST "$CONSOLE/api/fax/inbound" \\',
+        '  -H "x-fax-number: $DID" \\',
+        '  -H "x-fax-from: $FROM" \\',
+        '  -H "x-fax-pages: $PAGES" \\',
         '  -H "x-fax-token: $TOKEN" -H "content-type: application/octet-stream" \\',
         '  --data-binary "@$FILE" >/dev/null || echo "fax $DID: post to $CONSOLE failed" >&2',
         ''
@@ -366,7 +375,14 @@ export function generateConfigs() {
     const faxToken = String(getSetting('fax_inbound_token', '') || '');
     if (faxToken) {
       files.push({ name: 'fax-token', module: 'Fax', content: `${faxToken}\n`, secret: true });
-    } else {
+    }
+    // The console address as the switch should reach it, which is not always
+    // 127.0.0.1: the two usually run in different containers.
+    const consoleUrl = String(getSetting('fax_console_url', '') || '').trim();
+    if (consoleUrl) {
+      files.push({ name: 'fax-console-url', module: 'Fax', content: `${consoleUrl.replace(/\/+$/, '')}\n` });
+    }
+    if (!faxToken) {
       warnings.push('Fax DIDs are configured but no fax inbound token is set: the generated fax-post.sh cannot authenticate and every fax will be refused.');
     }
   }
@@ -599,6 +615,18 @@ let amiSession = null;
 
 export function amiConfigured() {
   return Boolean(getSetting('ami_host', '') && getSetting('ami_user', ''));
+}
+
+/**
+ * Run one CLI command on the switch over AMI.
+ *
+ * Used by the fax preflight, which has to ask the switch itself whether a module
+ * is loaded or a file is executable; a console that is merely configured proves
+ * nothing about the machine that will receive the call.
+ */
+export function amiCommand(command) {
+  if (!amiConfigured()) return Promise.resolve({ error: 'AMI is not configured' });
+  return amiAction('Command', { Command: command });
 }
 
 function amiAction(action, headers = {}) {
