@@ -6,7 +6,7 @@
  */
 import express from 'express';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1105,7 +1105,14 @@ app.get('/api/config', (req, res) => {
     const dir = getSetting('ast_config_dir', '/etc/asterisk');
     try {
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-      for (const file of result.files) writeFileSync(join(dir, file.name), file.content, 'utf8');
+      for (const file of result.files) {
+        const target = join(dir, file.name);
+        writeFileSync(target, file.content, 'utf8');
+        // The fax helper is executed from the dialplan, and the token it reads
+        // must not be world-readable: plain 644 would break one and leak the other.
+        if (file.name.endsWith('.sh')) chmodSync(target, 0o755);
+        else if (file.name === 'fax-token') chmodSync(target, 0o600);
+      }
       audit({ actor: req.session.username, action: 'config_write', entity: 'config', detail: dir, ip: req.ip });
       result.writtenTo = dir;
     } catch (err) {
