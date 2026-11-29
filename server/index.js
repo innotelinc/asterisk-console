@@ -18,7 +18,7 @@ import {
 } from './db.js';
 import {
   hashPassword, hashToken, verifyPassword, sessionFromRequest, setSessionCookies,
-  clearSessionCookies, clientAddress, csrfOk, hasRole, throttleKey, tooManyAttempts,
+  clearSessionCookies, clientAddress, csrfOk, hasRole, normaliseAddress, throttleKey, tooManyAttempts,
   recordFailure, clearFailures, tokenFromRequest
 } from './auth.js';
 import {
@@ -262,7 +262,7 @@ app.post('/api/auth/login', (req, res) => {
   const max = Number.isFinite(configured) && configured >= 0 ? configured : 8;
   const key = throttleKey(req, username);
   const client = clientAddress(req);
-  const peer = clientAddress({ ip: req.socket?.remoteAddress });
+  const peer = normaliseAddress(req.socket?.remoteAddress);
   // The pair is the point: with a trusted proxy `client` is the caller and `peer`
   // is the proxy, so a log where they differ is a proxied instance keying on the
   // client. A log where they are equal behind a proxy means the trust setting
@@ -279,7 +279,16 @@ app.post('/api/auth/login', (req, res) => {
     // would grow for a limit nobody enforces.
     if (max > 0) recordFailure(key);
     console.log(`[auth] login failed for "${username || ''}" ${origin}`);
-    audit({ actor: username || 'unknown', action: 'login_failed', entity: 'users', ip: req.ip });
+    // Both addresses go into the entry, not just the console: the audit page is
+    // where an operator looks, and it is the difference between them that shows
+    // whether the hop was trusted.
+    audit({
+      actor: username || 'unknown',
+      action: 'login_failed',
+      entity: 'users',
+      ip: req.ip,
+      detail: peer && peer !== client ? { client, via: peer } : { client }
+    });
     return res.status(401).json({ error: 'Invalid username or password' });
   }
   clearFailures(key);

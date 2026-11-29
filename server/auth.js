@@ -133,16 +133,24 @@ export function hasRole(session, minimum) {
 const attempts = new Map();
 
 /**
+ * One address in the form used everywhere else.
+ *
+ * The `::ffff:` form is folded so one IPv4 client cannot occupy two buckets by
+ * arriving over different socket families, and so a log line is the same string
+ * whichever way the connection was made.
+ */
+export function normaliseAddress(raw) {
+  return String(raw || '').replace(/^::ffff:/i, '').trim().toLowerCase() || 'unknown';
+}
+
+/**
  * The address the throttle keys on.
  *
  * Express resolves it from X-Forwarded-For only as far as the trusted hops
- * allow, so behind a proxy this is the client and not the proxy. The
- * `::ffff:` form is folded so one IPv4 client cannot occupy two buckets by
- * arriving over different socket families.
+ * allow, so behind a proxy this is the client and not the proxy.
  */
 export function clientAddress(req) {
-  const raw = String(req.ip || req.socket?.remoteAddress || '');
-  return raw.replace(/^::ffff:/i, '').trim().toLowerCase() || 'unknown';
+  return normaliseAddress(req.ip || req.socket?.remoteAddress || '');
 }
 
 export function throttleKey(req, username) {

@@ -163,6 +163,23 @@ test('the startup log states the trust mode, and a failure names client and hop'
   );
 });
 
+test('the audit entry carries the client and the hop, so the console shows them', async () => {
+  const { getDb } = await import('../server/db.js');
+  const latest = (actor) =>
+    getDb()
+      .prepare("SELECT * FROM audit_log WHERE action = 'login_failed' AND actor = ? ORDER BY id DESC LIMIT 1")
+      .get(actor);
+
+  await login('audited-user', 'wrong', '203.0.113.77');
+  const proxied = latest('audited-user');
+  assert.deepEqual(JSON.parse(proxied.detail), { client: '203.0.113.77', via: '127.0.0.1' });
+  assert.equal(String(proxied.ip).replace(/^::ffff:/, ''), '203.0.113.77');
+
+  await login('direct-user', 'wrong');
+  const direct = latest('direct-user');
+  assert.deepEqual(JSON.parse(direct.detail), { client: '127.0.0.1' }, 'no hop is invented when there is none');
+});
+
 test('a made-up X-Forwarded-For prefix does not buy a fresh bucket', async () => {
   // The rightmost address is the one the trusted proxy appended; everything to
   // its left came from the client and is ignored.
