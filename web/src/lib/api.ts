@@ -17,12 +17,15 @@ export type EngineVersion = { id: string; label: string; image: string; release:
 /** Docker reachability, the engine container if one exists, and install progress. */
 /** Which engine the switch runs, and the containers it started for it. */
 export type EngineChoice = 'asterisk' | 'cantus';
+/** What the console can confirm is running: both up is its own answer. */
+export type EngineRunState = 'asterisk' | 'cantus' | 'both' | 'none' | 'unknown';
 export type EngineState = {
   /** Running now; null when neither engine is up. */
   kind: EngineChoice | null;
+  state: EngineRunState;
   /** What the switch is set to run, which can differ from `kind`. */
   requested: EngineChoice;
-  running: { kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
+  running: { state: EngineRunState; kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
   engines: { id: EngineChoice; label: string; blurb: string }[];
   cantus: {
     image: string;
@@ -60,7 +63,10 @@ export type Meta = {
      * Which engine is running, read from container state. `kind` is null when
      * nothing is up; `requested` is what was chosen.
      */
-    engine: { kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
+    engine: {
+      state: EngineRunState; kind: EngineChoice | null;
+      label: string; detail: string; requested: EngineChoice;
+    };
     seeded: boolean; setupCompleted: boolean;
   };
   nav: { id: string; label: string; items: { key?: string; entity?: string; label: string; icon: string }[] }[];

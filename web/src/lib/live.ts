@@ -4,6 +4,7 @@ export type Tick = {
   at: string;
   /** The engine that produced this tick; channel events only exist for Asterisk. */
   engine?: 'asterisk' | 'cantus' | null;
+  engineState?: 'asterisk' | 'cantus' | 'both' | 'none' | 'unknown';
   engineDetail?: string;
   system: any;
   ami: any;

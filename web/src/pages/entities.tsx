@@ -13,6 +13,13 @@ export default function EntityPage({ name, meta, session }: { name: string; meta
   // compiles them. Nothing does unless Asterisk is the engine that is up.
   const compiling = meta.app.engine?.kind === 'asterisk';
   const cantus = meta.app.engine?.kind !== 'asterisk';
+  const notCompiled = meta.app.engine?.state === 'both'
+    ? 'while both engines run'
+    : meta.app.engine?.state === 'cantus'
+      ? 'while Cantus runs'
+      : meta.app.engine?.state === 'unknown'
+        ? 'while the engine cannot be confirmed'
+        : 'while no engine is up';
   const entity: Entity | undefined = meta.entities[name];
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -165,7 +172,7 @@ export default function EntityPage({ name, meta, session }: { name: string; meta
             {entity.configFile
               ? (compiling
                 ? ` · compiled into ${entity.configFile}`
-                : ` · stored for ${entity.configFile}, not compiled while ${meta.app.engine?.kind === 'cantus' ? 'Cantus runs' : 'no engine is up'}`)
+                : ` · stored for ${entity.configFile}, not compiled ${notCompiled}`)
               : ''}
           </p>
         </div>

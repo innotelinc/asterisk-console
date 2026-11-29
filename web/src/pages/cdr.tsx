@@ -159,11 +159,15 @@ export function CallsPage({ navigate }: { navigate: (h: string) => void }) {
         <div className="grow">
           <h1>Call activity</h1>
           <p>
-            {tick?.engine === 'asterisk'
+            {tick?.engineState === 'asterisk'
               ? 'Live channel state, streamed from the server every 4 seconds.'
-              : tick?.engine === 'cantus'
+              : tick?.engineState === 'cantus'
                 ? 'Cantus is the running engine: channel events are Asterisk\u2019s, so nothing is streamed here.'
-                : 'No engine is running, so there are no channel events to stream.'}
+                : tick?.engineState === 'both'
+                  ? 'Both engines are running, so Asterisk\u2019s channel list cannot describe this switch.'
+                  : tick?.engineState === 'none'
+                    ? 'No engine is running, so there are no channel events to stream.'
+                    : 'The console cannot confirm an engine, so there is no channel source to stream.'}
           </p>
         </div>
         <div className="page-actions">

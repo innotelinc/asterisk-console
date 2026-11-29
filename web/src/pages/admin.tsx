@@ -369,9 +369,15 @@ export function SystemPage({ meta }: { meta: Meta }) {
           <div className="card-body col">
             <Row
               label="Voice engine"
-              value={data.engine === 'asterisk'
+              value={data.engineState === 'asterisk'
                 ? <Badge tone="ok">Asterisk</Badge>
-                : data.engine === 'cantus' ? <Badge tone="warn">Cantus</Badge> : <Badge tone="bad">None running</Badge>}
+                : data.engineState === 'cantus'
+                  ? <Badge tone="warn">Cantus</Badge>
+                  : data.engineState === 'both'
+                    ? <Badge tone="bad">Both running</Badge>
+                    : data.engineState === 'none'
+                      ? <Badge tone="bad">None running</Badge>
+                      : <Badge tone="warn">Unknown</Badge>}
             />
             {data.engineDetail && <Row label="Engine detail" value={<span className="tiny muted">{data.engineDetail}</span>} />}
             <Row label={data.engine === 'asterisk' ? 'AMI status' : 'AMI status (not used)'} value={data.ami?.connected && data.engine === 'asterisk' ? <Badge tone="ok">Connected</Badge> : <Badge tone="warn">Not connected</Badge>} />

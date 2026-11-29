@@ -579,6 +579,7 @@ export async function engineStatus() {
   const running = await runningEngine({ fresh: true });
   const status = {
     kind: running.kind,
+    state: running.state,
     requested: running.requested,
     running,
     engines: ENGINES,
@@ -759,9 +760,10 @@ export function engineSnapshot() {
   if (engineProbe.value) return engineProbe.value;
   // Nothing probed yet: say nothing is confirmed, rather than guess from settings.
   return {
+    state: 'unknown',
     kind: null,
     requested: engineKind(),
-    label: 'No engine confirmed',
+    label: 'Engine unknown',
     detail: 'The console has not read container state yet.',
     asterisk: null,
     cantus: [],
@@ -771,17 +773,24 @@ export function engineSnapshot() {
 
 async function probeEngine() {
   const requested = engineKind();
+  // `state` is what the label means, so "nothing is running" is only ever said
+  // about a confirmed empty switch. Both engines up is its own answer, and so is
+  // a console that cannot see Docker at all.
   const base = {
     requested,
+    state: 'unknown',
     kind: null,
-    label: 'No engine running',
+    label: 'Engine unknown',
     detail: '',
     asterisk: null,
     cantus: [],
     error: null
   };
   if (!dockerAvailable()) {
-    return { ...base, detail: `No Docker endpoint at ${dockerEndpointLabel()}, so nothing can be shown as running.` };
+    return {
+      ...base,
+      detail: `No Docker endpoint at ${dockerEndpointLabel()}, so the console cannot say what is running.`
+    };
   }
   try {
     const container = await findContainer();
@@ -798,25 +807,34 @@ async function probeEngine() {
   if (cantusUp && asteriskUp) {
     return {
       ...base,
-      detail: 'Asterisk and Cantus are both running. That is a split voice plane, so neither is reported as the engine.'
+      state: 'both',
+      label: 'Asterisk and Cantus both running',
+      detail: 'Both engines are up, so this is a split voice plane: extensions may be answered twice. Stop one.'
     };
   }
   if (cantusUp) {
     const node = base.cantus.find((c) => c.role === 'node');
     return {
       ...base,
+      state: 'cantus',
       kind: 'cantus',
       label: 'Cantus',
       detail: `Relay ${relay.status}${node ? `; node ${node.status}` : '; no node was started'}.`
     };
   }
   if (asteriskUp) {
-    return { ...base, kind: 'asterisk', label: 'Asterisk', detail: `Asterisk ${base.asterisk.status}.` };
+    return {
+      ...base,
+      state: 'asterisk',
+      kind: 'asterisk',
+      label: 'Asterisk',
+      detail: `Asterisk ${base.asterisk.status}.`
+    };
   }
   const lastSeen = base.asterisk
     ? `The Asterisk container is ${base.asterisk.status}.`
     : 'No Asterisk container exists.';
-  return { ...base, detail: `${lastSeen} No Cantus relay is running either.` };
+  return { ...base, state: 'none', detail: `${lastSeen} No Cantus relay is running either.` };
 }
 
 /** The running engine, cached briefly so one page load is one Docker question. */

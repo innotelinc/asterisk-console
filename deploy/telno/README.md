@@ -356,10 +356,16 @@ curl -s -X POST https://telno.innotel.site/provider/voipms/inventory/import \
 ```
 
 It is idempotent: a number already present is skipped and left exactly as it is,
-including one an operator typed in by hand. No rental charge is recorded for the
-imported rows — that rent was incurred outside this ledger — so billing starts
-with the next sweep. Safe to run from a timer if the carrier is where numbers are
-actually bought.
+including one an operator typed in by hand. The one exception is a row marked
+released that the carrier still holds and bills — that row is restored
+(`released_at` cleared, status active, billing date refreshed, original
+`rented_at` kept), because a released flag on a line that is still invoiced leaves
+it unroutable and paid for. Those come back as `restored` / `restoredNumbers`
+rather than as imports.
+
+No rental charge is recorded for imported rows — that rent was incurred outside
+this ledger — so billing starts with the next sweep. Safe to run from a timer if
+the carrier is where numbers are actually bought.
 
 ### Device console logins
 

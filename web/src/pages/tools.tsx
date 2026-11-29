@@ -30,9 +30,14 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
   // Nothing on this page exists unless Asterisk is the engine that is up: no
   // files to compile, no dialplan to test. Asking would only earn a 409.
   const cantus = meta.app.engine?.kind !== 'asterisk';
-  const why = meta.app.engine?.kind === 'cantus'
+  const state = meta.app.engine?.state;
+  const why = state === 'cantus'
     ? 'Cantus is the running engine, so there is no Asterisk configuration to generate.'
-    : 'No engine is running, so there is nothing to generate configuration for.';
+    : state === 'both'
+      ? 'Asterisk and Cantus are both running. Writing configuration into a split switch is not something this page will offer.'
+      : state === 'none'
+        ? 'No engine is running, so there is nothing to generate configuration for.'
+        : 'The console cannot confirm which engine is running, so it will not compile configuration against a guess.';
 
   const load = async () => {
     if (cantus) { setLoading(false); return; }

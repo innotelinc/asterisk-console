@@ -136,6 +136,7 @@ async function publicMeta() {
       // null when nothing is up, and `requested` is what was chosen — the two
       // differ exactly when the switch is down, which is when it matters.
       engine: {
+        state: engine.state,
         kind: engine.kind,
         label: engine.label,
         detail: engine.detail,
@@ -1140,7 +1141,12 @@ function dashboardPayload(engine) {
 app.get('/api/dashboard', async (req, res, next) => {
   try {
     const engine = await runningEngine();
-    res.json({ ...dashboardPayload(engine.kind), engineDetail: engine.detail });
+    res.json({
+      ...dashboardPayload(engine.kind),
+      engineState: engine.state,
+      engineLabel: engine.label,
+      engineDetail: engine.detail
+    });
   } catch (err) {
     next(err);
   }
@@ -1165,6 +1171,7 @@ function broadcast() {
     type: 'tick',
     at: new Date().toISOString(),
     engine: engine.kind,
+    engineState: engine.state,
     engineDetail: engine.detail,
     system: hostStats(),
     ami,

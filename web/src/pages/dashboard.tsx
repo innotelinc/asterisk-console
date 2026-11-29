@@ -181,7 +181,7 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
             <span
               className={`dot ${amiOk ? 'ok' : 'warn'}`}
               title={cantus
-                ? (meta.app.engine?.detail || 'No Asterisk is running, so there is no AMI link')
+                ? (meta.app.engine?.detail || 'Asterisk is not the engine that is up, so there is no AMI link')
                 : amiOk ? 'AMI connected' : 'AMI not configured'}
             />
           </div>
@@ -196,9 +196,11 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
             <HealthRow
               icon="Asterisk"
               label="Voice engine"
-              value={meta.app.engine?.kind === 'asterisk'
+              value={meta.app.engine?.state === 'asterisk'
                 ? 'Asterisk'
-                : meta.app.engine?.kind === 'cantus' ? 'Cantus (no AMI)' : 'None running'}
+                : meta.app.engine?.state === 'cantus'
+                  ? 'Cantus (no AMI)'
+                  : meta.app.engine?.label || 'Engine unknown'}
             />
             <HealthRow icon="Boxes" label="Modules" value={`${meta.modules.length} consolidated`} />
           </div>
