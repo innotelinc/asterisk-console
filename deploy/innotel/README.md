@@ -52,6 +52,35 @@ curl -s https://pbx.innotel.site/api/health
 # {"ok":true,"version":"1.0.0","needsSetup":false}
 ```
 
+Forward auth was removed on 2026-11-29. The vhost
+(`proxy_host/410.conf` on the Cerulean edge, the `proxy` incus container) had an
+Authentik `auth_request` block added the same day, so every path — including
+`/api/health` — 302'd to `auth.innotel.us`. That block is gone: the console's own
+sign-in is the only gate, and `/api/*` is unchanged behind its session auth
+(`/api/health` stays public for the edge health probe). The block lived in two
+places and both were changed: the generated vhost (kept as
+`proxy_host/410.conf.bak-ungate-20261129T062202Z`) and the Cerulean/NPM database
+row `proxy_host.id = 410`, whose `advanced_config` was that same block (kept as
+`/root/pbx-410-advanced-config.bak-*.txt`). The database matters most — a UI save
+or a `cerulean-npm` restart regenerates the vhost from `advanced_config`, so
+editing only the file would have put the gate back. Re-gating is restoring that
+field (and the file) and reloading.
+
+Verify from anywhere — page and health answer 200, a protected API answers 401:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://pbx.innotel.site/
+curl -s https://pbx.innotel.site/api/health
+curl -s -o /dev/null -w '%{http_code}\n' https://pbx.innotel.site/api/adapters
+```
+
+Nothing on the edge puts the block back on its own: `npm-auth-headers.sh` only
+rewrites hosts listed in `/etc/npm-auth-headers.list` (165), and
+`login-proxy-probe.sh` watches `pbx.telno.services`, not this host. Forcing
+`npm-hsts-emit.service` left the vhost unchanged. The Authentik provider "Innotel PBX Console
+NPM Forward Auth" and its outpost container are still there, just unused by this
+vhost. Port 8097 stays restricted on i2 by `pbx-8097-restrict.service`.
+
 Its database holds its own admin, and that admin's password is not the one used
 locally. There is deliberately no HTTP route that resets a password without the
 current one, so it is changed on the host that owns the data:
