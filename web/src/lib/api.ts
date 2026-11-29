@@ -41,6 +41,53 @@ export type EngineState = {
   install: { phase: 'idle' | 'pulling' | 'configuring' | 'starting' | 'waiting' | 'done' | 'error'; message: string; error: string | null; startedAt: string | null; finishedAt: string | null };
   settings: { ami_host: string; ami_port: string; ami_user: string; ast_config_dir: string; engine_version: string };
 };
+/** One line an adapter answers, with the values to type into the unit. */
+export type AdapterLine = {
+  label: string;
+  account: string;
+  extension: string;
+  name: string;
+  enabled: boolean;
+  /** Empty for a read-only session, which may see the line but not its password. */
+  secret: string;
+  server: string;
+  port: number;
+  fields: { key: string; value: string }[];
+};
+/** A unit on a shelf: its MAC, its slots, and anything wrong with them. */
+export type AdapterUnit = {
+  id: number;
+  name: string;
+  mac: string;
+  displayMac: string;
+  enabled: boolean;
+  location: string;
+  notes: string;
+  slots: { label: string; line: AdapterLine | null }[];
+  configured: number;
+  warnings: string[];
+};
+/** One of the three model panels: HT802, DP750, T54W. */
+export type AdapterModelPanel = {
+  id: string;
+  label: string;
+  vendor: string;
+  kind: string;
+  lines: number;
+  lineLabels: string[];
+  blurb: string;
+  setup: string[];
+  count: number;
+  units: AdapterUnit[];
+};
+export type AdapterPanels = {
+  sipHost: string;
+  sipPort: number;
+  models: AdapterModelPanel[];
+  extensionCount: number;
+  unrecognisedModels: number;
+  units: number;
+};
 /** One thing the switch needs before a real fax will arrive, asked of the switch. */
 export type FaxCheck = { id: string; label: string; status: 'ok' | 'fail' | 'unknown'; detail: string };
 export type FaxPreflight = { ok: boolean; consoleUrl: string; checks: FaxCheck[] };
@@ -131,6 +178,7 @@ export const api = {
   testAmi: (body: { host: string; port: number | string; user: string; secret: string }) =>
     request<{ ok: boolean; error?: string }>('/api/setup/ami-test', { method: 'POST', body }),
   engineState: () => request<EngineState>('/api/setup/engine'),
+  adapters: () => request<AdapterPanels>('/api/adapters'),
   faxPreflight: () => request<FaxPreflight>('/api/fax/preflight'),
   installEngine: (version: string, engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string; command?: string; compose?: string }>(

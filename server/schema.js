@@ -60,6 +60,13 @@ export const NAV_GROUPS = [
     ]
   },
   {
+    id: 'devices',
+    label: 'Devices',
+    items: [
+      { key: 'adapters', label: 'Adapters', icon: 'Network' }
+    ]
+  },
+  {
     id: 'engines',
     label: 'Switch',
     items: [
@@ -580,6 +587,37 @@ export const ENTITIES = {
       { key: 'trunk', label: 'Trunk', type: 'text' },
       { key: 'email_forward', label: 'Forward by email', type: 'toggle', default: false },
       { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true }
+    ]
+  },
+
+  /**
+   * The physical boxes that answer a line: analogue adapters, DECT bases and desk
+   * phones. A row is a unit on a shelf, and its lines are extensions that already
+   * exist — so a device is never the place a SIP account is created.
+   */
+  adapters: {
+    label: 'Adapter',
+    plural: 'Adapters',
+    icon: 'Network',
+    searchable: ['name', 'mac', 'location'],
+    order: 'name',
+    fields: [
+      { key: 'name', label: 'Name', type: 'text', required: true, list: true, help: 'Where it is, e.g. "Front desk" or "Fax line"' },
+      {
+        key: 'model',
+        label: 'Model',
+        type: 'select',
+        options: [['ht802', 'Grandstream HT802 (2 FXS)'], ['dp750', 'Grandstream DP750 (DECT base)'], ['t54w', 'Yealink T54W (desk phone)']],
+        default: 'ht802',
+        required: true,
+        list: true
+      },
+      { key: 'mac', label: 'MAC address', type: 'text', required: true, unique: true, list: true, help: 'As printed on the unit label; colons optional' },
+      { key: 'line1', label: 'Line 1 extension', type: 'relation', relation: 'extensions', list: true, help: 'FXS port 1 on an HT802, the base account on a DP750, Account 1 on a T54W' },
+      { key: 'line2', label: 'Line 2 extension', type: 'relation', relation: 'extensions', help: 'FXS port 2. Only the HT802 has a second port; other models ignore this' },
+      { key: 'location', label: 'Location', type: 'text', list: true },
+      { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true },
+      { key: 'notes', label: 'Notes', type: 'textarea' }
     ]
   },
 

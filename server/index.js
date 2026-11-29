@@ -27,6 +27,7 @@ import {
 } from './asterisk.js';
 import { recordInboundFax, deliverFax } from './fax.js';
 import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
+import { buildAdapterPanels } from './adapters.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -334,6 +335,30 @@ app.get('/api/meta', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+/**
+ * The three adapter panels: each unit, its lines, and what to type into it.
+ *
+ * The address shown is what a device on the LAN has to reach — the configured
+ * public address when there is one, otherwise the host this console was asked on,
+ * which is right for the common case and wrong for a console behind a proxy, so it
+ * is stated in the panel rather than assumed.
+ */
+app.get('/api/adapters', (req, res) => {
+  const db = getDb();
+  const rows = db.prepare('SELECT * FROM adapters ORDER BY name').all();
+  const extensions = db.prepare('SELECT id, extension, name, secret, enabled FROM extensions').all();
+  const settings = getSettings();
+  res.json(
+    buildAdapterPanels({
+      rows,
+      extensions,
+      sipHost: String(settings.pbx_external_address || '').trim() || req.hostname,
+      sipPort: Number(settings.pbx_sip_port) || 5060,
+      includeSecrets: req.session.role !== 'readonly'
+    })
+  );
 });
 
 // ---------------------------------------------------------------------------
