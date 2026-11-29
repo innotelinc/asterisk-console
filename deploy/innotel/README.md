@@ -293,3 +293,96 @@ finished one shows no log in the DOM. The whole log, debug lines included, is in
 incus exec coolify -- docker exec coolify-db psql -U coolify -d coolify -tA \
   -c "select status, created_at, finished_at from application_deployment_queues order by id desc limit 3;"
 ```
+
+## Backing up and restoring `pbx-data`
+
+Everything the console owns sits in the one volume this deployment mounts,
+`jbtpvwsy7yiq4cawc4aoqf7n-pbx-data`, at `/data` in the running container:
+
+| Path | Contents |
+| --- | --- |
+| `console.db` (+ `-wal`, `-shm`) | the SQLite database: settings, users, extensions, trunks, routes, call records |
+| `media/` | uploaded recordings, generated audio and jingles |
+| `media/moh` | hold music, because this install sets `MOH_PUBLISH_DIR=/data/media/moh` |
+| `pbx/`, `cantus/` | engine configuration the console writes; empty today, because no engine is installed |
+
+The volume name embeds the application uuid, so it is created fresh if app 38 is
+ever recreated — this archive is what carries the data across. Nothing else is
+mounted, so the docker socket and the stock `/var/lib/asterisk/moh` path are not
+part of it.
+
+Secrets — the carrier password, AMI secret, Cantus secret and provisioning
+token — are columns in `console.db`, not files of their own: `SECRET_KEYS`
+decides what the API hides by role, and nothing encrypts them at rest. An archive
+is therefore a credential. Keep it out of the repository and out of chat, and
+readable by root only.
+
+### Taking an archive
+
+This needs a shell on i2 where Docker owns the volume. Coolify's **Terminal** for
+the app runs inside the console container, which sees `/data` but has no Docker
+control of its own, so it cannot produce this file:
+
+```bash
+vol=jbtpvwsy7yiq4cawc4aoqf7n-pbx-data
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+install -d -m 0700 /root/backups
+docker run --rm -v "$vol":/data:ro -v /root/backups:/backup alpine \
+  tar czf "/backup/pbx-data-$stamp.tar.gz" -C /data .
+chmod 0600 "/root/backups/pbx-data-$stamp.tar.gz"
+tar tzf "/root/backups/pbx-data-$stamp.tar.gz" | head
+```
+
+The console can keep running: SQLite is in WAL mode and `console.db`, its `-wal`
+and `-shm` are all in the same archive, so the set restores as a crash-consistent
+database. For a copy with no write in flight, stop the app in the panel first,
+archive, then start it again.
+
+### Restoring
+
+Stop the app in the panel before this — nothing may write while `/data` is
+replaced. The listing runs first, so a truncated or wrong archive stops the
+restore instead of emptying the volume:
+
+```bash
+vol=jbtpvwsy7yiq4cawc4aoqf7n-pbx-data
+docker run --rm -v "$vol":/data -v /root/backups:/backup alpine sh -c '
+  set -e
+  tar tzf /backup/pbx-data-<stamp>.tar.gz > /dev/null
+  rm -rf /data/* /data/.[!.]*
+  tar xzf /backup/pbx-data-<stamp>.tar.gz -C /data
+  chown -R 1000:1000 /data
+'
+```
+
+The `chown` is part of the restore rather than tidying: the image runs as `node`
+(uid 1000), and files extracted as root leave the console unable to write its own
+database.
+
+Start the app again and check it the way a deploy is checked — `/` 200,
+`/api/health` 200 (its `bundle` and `commit` name the build that answered),
+sign-in, and a record that exists only in the archive.
+
+To prove an archive before trusting it, restore into a scratch volume instead of
+over the live one:
+
+```bash
+docker volume create pbx-data-restore-test
+docker run --rm -v pbx-data-restore-test:/data -v /root/backups:/backup alpine \
+  sh -c 'tar xzf /backup/pbx-data-<stamp>.tar.gz -C /data && chown -R 1000:1000 /data'
+docker run --rm -v pbx-data-restore-test:/data alpine ls -l /data
+docker volume rm pbx-data-restore-test
+```
+
+Nothing schedules this. The app has no Coolify scheduled task and the console
+backs nothing up itself — its `Backup & Restore` nav entry is one of the FreePBX
+modules mapped to `null`, with no route behind it. Daily, and again before a
+redeploy that touches storage, is the working cadence.
+
+What the archive does not do is bring a switch back. The console writes engine
+configuration under `/data/pbx` (or `/data/cantus`), so those files travel in the
+archive, but the engine container mounts them from a path on the Docker host —
+which is only this volume if the install used its host path — and Asterisk's own
+spool and logs live wherever that install put them. On this instance none of
+that exists yet: no engine has been installed (`kind: null`), so there is no
+switch state in the volume to lose or restore.
