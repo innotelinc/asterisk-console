@@ -201,28 +201,54 @@ git line rather than a warning.
 ### What is running now
 
 ```
-container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T160358   Up (healthy)
-image      jbtpvwsy7yiq4cawc4aoqf7n:c04aa979fced40f6e1c63eb4c094a18477bde159
-mounts     …-pbx-data/_data -> /data        (the only mount)
+deployment jz19bu8aijrpu5gf7zmpi6ap   commit 936cb87   i2-local   01m 05s   finished
 /            200      /api/health 200      /api/adapters 401
-/api/setup/engine 401
-asset      assets/index-B-ALESOI.js   322604 B   application/javascript
+asset      assets/index-CyVTjOWb.js   332626 B   application/javascript; charset=UTF-8
 ```
 
-That is the fourth panel deploy (`da5m5csqyb4jsj7ege3m5d8h`, 01m 14s,
-finished) and the first whose image is `main` instead of behind it: it replaces
-`…T073804` / `71067f7` with `c04aa97`, which carries the wizard's engine work
-(`3be8bbe`, `c04aa97`). The served bundle moved from `index-D2iNcVWt.js` to
-`index-B-ALESOI.js`, and searching that file finds the review row — `"Engine"`
-next to the `Existing PBX at ${c.ami_host}:${c.ami_port} as ${c.ami_user}`
-fallback — along with the install step's `onChoice` wiring. The container's
-`/app/server` carries the new `setup.js`.
+That is the sixth panel deploy, and it replaces `65aa6bb` (deployment
+`hybzubmhitarwgvuqylcc4lh`, 01m 12s) with `936cb87`. The deploy path behaved as
+the earlier ones did — image rebuilt, old container removed, `New container
+started`, no post-deployment step — and the served bundle moved from
+`index-9nI961se.js` to `index-CyVTjOWb.js`. Searching that file finds the review
+step's Finish checkbox (`and start it when I finish`) and the note it leaves
+when unticked (`was left as it is`).
 
-`/api/setup/engine` answering 401 is the admin gate, not a broken route, and it
-is also the limit of this check: the rendered step was not walked, because that
-needs an admin sign-in the deploy check did not have. Everything after
-`c04aa97` is documentation — this file, the telno patch list — so the instance
-trails `main` by design rather than by a failed deploy.
+Two checks on this build, both from the browser rather than from the panel:
+
+- **read-only `/api/settings`.** A read-only-scoped API token
+  (`POST /api/entities/api_keys` with `role: readonly`) took the place of a
+  read-only account: it passes the same `session.role === 'readonly'` branch of
+  the API gate, and it was deleted afterwards — `/api/entities/api_keys` listed
+  no keys again, so nothing was left behind. It returned 19 values with
+  `pbx_name` present and none of `carrier_secret`, `ami_secret`,
+  `cantus_secret`, `provision_token`, `fax_inbound_token`,
+  `fax_webhook_secret`; `/api/setup` returned `settings.ami_secret` as `''` and
+  `carrier.saved.secret` as `""`. The admin session on the same routes still
+  gets `ami_secret` and `cantus_secret`, so the masking is by role and not a
+  blanket removal.
+- **the review step's Finish checkbox.** Walking the wizard signed in as admin
+  (`#/setup`, "Re-running setup"), step 2 set to **Install Asterisk** with
+  Asterisk 22 LTS selected and the extension and carrier steps skipped: the
+  review row read `Asterisk 22 LTS — not installed yet`, and below it the ticked
+  box `Install Asterisk 22 LTS and start it when I finish`, with the note that
+  pulling the image takes a few minutes. It toggles off and on; **Finish setup**
+  was never pressed, so nothing was saved and no engine was installed.
+
+The live install has no saved carrier form, so there was no legacy
+`carrier_secret` row for the boot delete to remove — the key is absent because
+nothing writes it now, not because a duplicate was found and dropped. And the
+*installed-but-stopped* wording of the checkbox could not be seen at all: there
+is still no Asterisk or Cantus container here (`kind: null`, `install.phase:
+"idle"`), so the box always read as an install.
+
+Container name and image digest are missing from the block above on purpose:
+SSH to `192.168.1.52` now fails host-key verification — the ED25519 key the host
+presents is not the one in `known_hosts` — and the panel's app page does not
+show them, so the running container was not inspected for this deploy. The
+deployment finished and the site serves the new bundle, which is what the block
+records; the old block's `…T160358` / `c04aa97` pair should not be read as still
+current.
 
 Coolify's deployment page keeps its log only while the deploy is live — a
 finished one shows no log in the DOM. The whole log, debug lines included, is in
