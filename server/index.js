@@ -26,7 +26,7 @@ import {
   reloadMusicOnHold, testAmiConnection
 } from './asterisk.js';
 import { recordInboundFax, deliverFax } from './fax.js';
-import { faxPreflight } from './fax-preflight.js';
+import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -183,7 +183,10 @@ function destinationCatalog() {
 // /api/fax/inbound is public because a fax receiver has no session: it presents
 // the inbound token in x-fax-token, and the route refuses everything when none
 // is configured.
-const PUBLIC_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/setup', '/api/health', '/api/fax/inbound'];
+const PUBLIC_PATHS = [
+  '/api/auth/login', '/api/auth/me', '/api/auth/setup', '/api/health',
+  '/api/fax/inbound', '/api/fax/probe'
+];
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, version: SCHEMA_VERSION, needsSetup: !adminExists() });
@@ -711,6 +714,18 @@ app.post('/api/fax/inbound', faxBytes, async (req, res, next) => {
  * on the console: module state, file modes and reachability there are the things
  * that decide whether a fax arrives.
  */
+/** Where the switch's preflight probe lands: it has the token, not a session. */
+app.post('/api/fax/probe', (req, res) => {
+  const expected = String(getSetting('fax_inbound_token', '') || '');
+  const presented = String(req.headers['x-fax-token'] || req.body?.token || '');
+  const bySession = Boolean(req.session && hasRole(req.session, 'operator'));
+  if (!bySession && (!expected || presented !== expected)) {
+    return res.status(401).json({ error: 'Bad fax inbound token' });
+  }
+  const accepted = resolveFaxProbe(req.body || {});
+  res.status(accepted ? 200 : 202).json({ accepted });
+});
+
 app.get('/api/fax/preflight', requireRole('operator'), async (req, res, next) => {
   try {
     const dids = getDb().prepare('SELECT number FROM dids WHERE fax_enabled = 1').all().map((row) => row.number);
