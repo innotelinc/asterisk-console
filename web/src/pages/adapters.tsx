@@ -113,7 +113,12 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
                       {unit.location ? ` · ${unit.location}` : ''}
                     </div>
 
-                    {unit.slots.map((slot) => (
+                    {unit.slots.map((slot) => {
+                      // Built once: the panel shows this text and the copy button copies it.
+                      const block = slot.line
+                        ? slot.line.fields.map((field) => `${field.key}: ${field.value}`).join('\n')
+                        : '';
+                      return (
                       <div key={slot.label} className="col" style={{ gap: 4 }}>
                         <div className="tiny">
                           <span className="muted">{slot.label}</span>{' '}
@@ -130,13 +135,10 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
                         {slot.line ? (
                           <>
                             <pre className="mono tiny" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-                              {slot.line.fields.map((field) => `${field.key}: ${field.value}`).join('\n')}
+                              {block}
                             </pre>
                             <div className="row" style={{ gap: 6 }}>
-                              <CopyButton
-                                text={slot.line.fields.map((field) => `${field.key}: ${field.value}`).join('\n')}
-                                label="Copy settings"
-                              />
+                              <CopyButton text={block} label="Copy settings" />
                               {slot.line.secret ? null : (
                                 <span className="tiny muted">password hidden for read-only sessions</span>
                               )}
@@ -144,7 +146,8 @@ export default function AdaptersPage({ navigate }: { navigate: (hash: string) =>
                           </>
                         ) : null}
                       </div>
-                    ))}
+                      );
+                    })}
 
                     {unit.file ? (
                       <div className="col" style={{ gap: 4 }}>

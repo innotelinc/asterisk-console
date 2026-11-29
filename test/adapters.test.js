@@ -106,5 +106,4 @@ test('rows of an unknown model are counted, not shown in a panel', () => {
   ]);
   assert.equal(result.units, 1);
   assert.equal(result.unrecognisedModels, 1);
-  assert.equal(result.extensionCount, 3);
 });

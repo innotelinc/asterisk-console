@@ -94,7 +94,6 @@ export type AdapterPanels = {
   sipHost: string;
   sipPort: number;
   models: AdapterModelPanel[];
-  extensionCount: number;
   unrecognisedModels: number;
   units: number;
   provisioningTokenSet: boolean;

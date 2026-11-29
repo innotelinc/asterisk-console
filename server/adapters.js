@@ -142,12 +142,6 @@ export function registrationFields(modelId, line) {
   ];
 }
 
-/** The block a technician copies: one line per setting, `key: value`. */
-export function registrationBlock(line) {
-  if (!line) return '';
-  return line.fields.map((field) => `${field.key}: ${field.value}`).join('\n');
-}
-
 function slotOf(model, line, opts) {
   const label = line.label;
   if (!line.extension) return { label, line: null };
@@ -239,7 +233,6 @@ export function buildAdapterPanels({ rows = [], extensions = [], sipHost = '', s
     sipHost: opts.sipHost,
     sipPort: opts.sipPort,
     models,
-    extensionCount: extensions.length,
     unrecognisedModels: rows.filter((row) => !MODEL_BY_ID.has(String(row.model || ''))).length,
     units: models.reduce((sum, model) => sum + model.count, 0),
     provisioningTokenSet: Boolean(provisioningToken)
