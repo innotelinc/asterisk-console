@@ -411,7 +411,7 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All six travel as patches, in order:
+All nine travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
@@ -421,6 +421,36 @@ git apply <this repo>/deploy/telno/patches/0004-estate-console-login-ui.patch
 git apply <this repo>/deploy/telno/patches/0005-vendor-provisioning-configs.patch
 git apply <this repo>/deploy/telno/patches/0006-scif-app-bound-domains.patch
 git apply <this repo>/deploy/telno/patches/0007-modal-focus-keeps-caret.patch
+git apply <this repo>/deploy/telno/patches/0008-release-from-customer-not-from-carrier.patch
+git apply <this repo>/deploy/telno/patches/0009-repair-a-number-row.patch
+```
+
+### Releasing a number, and deleting it at the carrier
+
+These are two different actions and 0008 is why. `DELETE /provider/voipms/numbers/:value` used to
+cancel the DID at VoIP.ms and retire the row, so the only way to take a number off one customer for
+another was to destroy it. It now releases: `account_id` goes NULL, any extension pointing at the
+number is detached, and the months after this one move off the customer's bill onto the platform's
+unassigned cost (voiding them would hide rent we still pay, and the per-number-per-month unique key
+would stop the sweep recording those months again). `released_at` stays NULL **on purpose** — that
+column records "no longer held at the carrier", and a released number is still held and still billed
+to us. It can be put on another customer's line immediately.
+
+Cancelling at the carrier is the separate, explicit route: `DELETE /provider/voipms/numbers/:value/carrier`.
+It refuses while a customer still holds the number (release first) and otherwise does the old
+behaviour — cancel at the carrier, then `status='retired'` and `released_at` stamped. The number
+dialog's buttons follow the same split: **Release from customer** and **Delete at carrier**.
+
+### A number row with the wrong digits
+
+`scripts/repair-number.mjs` (0009) rewrites one row from an authoritative number, so `e164`,
+`national` and `country` cannot disagree afterwards, re-stamps that row's `number_charges`, takes a
+backup of the database file and refuses to merge into an e164 another row already owns. It is a dry
+run unless `--apply` is passed:
+
+```bash
+docker exec telno node scripts/repair-number.mjs num_9738d54bb1ef +14132642700
+docker exec telno node scripts/repair-number.mjs num_9738d54bb1ef +14132642700 --apply
 ```
 
 ### The SCIF app cannot reach the platform
