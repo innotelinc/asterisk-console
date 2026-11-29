@@ -411,7 +411,7 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All five travel as patches, in order:
+All six travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
