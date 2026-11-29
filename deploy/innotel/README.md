@@ -144,10 +144,60 @@ on this install and worth knowing before the next deploy:
 | Panel behaviour | Effect | Why it does not matter here |
 | --- | --- | --- |
 | `customDockerRunOptions` is refused (`not supported and were not applied: -v, --group-add`), so the container mounts only the `pbx-data` volume | no `/var/run/docker.sock`, no moh bind mount at `/var/lib/asterisk/moh` | Docker is reached with `PBX_DOCKER_HOST=tcp://docker-socket-proxy:2375` over the shared `coolify` network (the proxy answers Docker 29.10.1), and `MOH_PUBLISH_DIR=/data/media/moh` is inside the mounted volume — verified in the new container |
-| the app's **post-deployment command** `apk add --no-cache python3` runs as uid 1000 and ends `ERROR: Unable to open log: Permission denied` | the deploy's last log lines are red | the image already ships `/usr/bin/python3`; the command is a no-op and can be cleared on the app's General page |
+| the app's **post-deployment command** `apk add --no-cache python3` runs as uid 1000 and ends `ERROR: Unable to open log: Permission denied` | the deploy's last log lines are red | the image already ships `/usr/bin/python3`; the command was a no-op and is now cleared (see below) |
 
 If the moh bind mount is ever wanted back for a different install (one that keeps
 `MOH_PUBLISH_DIR` on the stock path), it belongs in the app's **Persistent
 Storage** as a bind mount, not in `customDockerRunOptions`. The docker socket
 cannot be restored this way: `/var/run/docker.sock` is `root:docker 0660` and
 Coolify cannot add the group (`--group-add` is one of the refused options).
+
+### Both of those settings are gone (2026-11-29)
+
+The table above describes the panel as it behaved on this deploy. The app's
+General page no longer carries either setting:
+
+| Field | Was | Now |
+| --- | --- | --- |
+| post-deployment command | `apk add --no-cache python3` — failed as uid 1000 on every deploy | empty |
+| `customDockerRunOptions` | the moh bind mount plus `-v /var/run/docker.sock:… --group-add …` | empty |
+
+The redeploy after the first of those — deployment `2g9htbt7o2av69btouati7zx`,
+deploying commit `08a2322` (this repository's `main`) — took **21s** and finished
+clean. Its visible log runs to the end without a post-deployment step:
+
+```
+Starting deployment of innotelinc/asterisk-console:main to i2-local.
+Importing innotelinc/asterisk-console:main (commit sha 08a2322a9afdfbdc…)
+Image not found (…:08a2322a…). Building new image.
+Building docker image completed.
+Application has ports mapped to the host system, rolling update is not supported.
+Removing old containers.
+New container started.
+Gracefully shutting down build container: 2g9htbt7o2av69btouati7zx
+```
+
+The deployment row reads `finished`, and its stored log contains **no**
+`post-deployment` entry at all — the step that used to turn the end of a deploy
+red is gone, not merely quiet. What the site answered afterwards:
+
+```
+container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T073313   Up (healthy)
+image      jbtpvwsy7yiq4cawc4aoqf7n:08a2322a9afdfbdc4233337e41df5c956db6b73e
+/            200
+/api/health  200  {"ok":true,"version":"1.0.0","needsSetup":false}
+/api/adapters 401
+```
+
+Emptying `customDockerRunOptions` leaves the `not supported and were not applied:
+-v, --group-add` warning nothing to report: it came only from that field. No
+deploy has been run since that edit, so the first one after it is the proof.
+
+Coolify's deployment page keeps its log only while the deploy is live — a
+finished one shows no log in the DOM. The whole log, debug lines included, is in
+`application_deployment_queues` in `coolify-db` on i5:
+
+```bash
+incus exec coolify -- docker exec coolify-db psql -U coolify -d coolify -tA \
+  -c "select status, created_at, finished_at from application_deployment_queues order by id desc limit 3;"
+```
