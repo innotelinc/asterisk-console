@@ -9,8 +9,13 @@
  *
  * `buildCarrierPlan` is pure — it turns the form into rows, and is what the
  * tests pin down. `applyCarrierPlan` writes them idempotently: running setup
- * again, or the reset page's rebuild, keeps the records it already made instead
- * of duplicating them.
+ * again, or the reset page's rebuild, keeps the numbers and routes it already
+ * made, and updates the trunk it already made — a second run with a corrected
+ * password has to reach the registration that uses it.
+ *
+ * The trunk password is stored once, on the trunk record. This module does not
+ * keep a second copy in settings: a duplicate is one more place it can be read
+ * from, and the trunk is the row that registers.
  */
 import { getDb, getSetting, setSetting } from './db.js';
 
@@ -154,11 +159,43 @@ export function buildCarrierPlan(input = {}) {
   };
 }
 
+/**
+ * A plan value in the shape the entity layer stores: a tag list joined, a toggle
+ * as 1/0. A plan is built with arrays (`trunks`, `patterns`) because that is how
+ * the caller thinks, and node:sqlite will not bind an array.
+ */
+function sqlValue(value) {
+  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean).join(',');
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  return value === undefined ? null : value;
+}
+
 function insert(db, table, row) {
   const cols = Object.keys(row);
   db.prepare(
     `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
-  ).run(...cols.map((c) => row[c]));
+  ).run(...cols.map((c) => sqlValue(row[c])));
+}
+
+/**
+ * Bring an existing trunk up to the form. Every carrier field moves, because a
+ * re-run is how a changed host, username or password is meant to arrive; the
+ * password alone is left as stored when the form did not carry one, so
+ * re-running setup without retyping it does not unregister the trunk.
+ */
+function updateTrunk(db, trunk) {
+  const cols = Object.keys(trunk).filter(
+    (key) => key !== 'name' && !(key === 'secret' && !trunk.secret)
+  );
+  db.prepare(
+    `UPDATE trunks SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = datetime('now') WHERE name = ?`
+  ).run(...cols.map((c) => sqlValue(trunk[c])), trunk.name);
+}
+
+/** The password stored on the trunk a carrier plan names, or '' when there is none. */
+export function storedTrunkSecret(name, { db = getDb() } = {}) {
+  const row = db.prepare('SELECT secret FROM trunks WHERE name = ?').get(String(name));
+  return String(row?.secret || '');
 }
 
 /**
@@ -170,7 +207,7 @@ export function applyCarrierPlan(plan, { db = getDb() } = {}) {
   const done = { trunk: '', outbound: '', dids: [], inbound: [], destination: '', inboundSkipped: 0 };
 
   const existingTrunk = db.prepare('SELECT id FROM trunks WHERE name = ?').get(plan.trunk.name);
-  if (existingTrunk) done.trunk = 'kept';
+  if (existingTrunk) { updateTrunk(db, plan.trunk); done.trunk = 'updated'; }
   else { insert(db, 'trunks', plan.trunk); done.trunk = 'created'; }
 
   const existingRoute = db.prepare('SELECT id FROM outbound_routes WHERE name = ?').get(plan.outbound.name);
@@ -200,19 +237,38 @@ export function applyCarrierPlan(plan, { db = getDb() } = {}) {
   return done;
 }
 
-/** Keep the carrier form, so a reset can rebuild the records it made. */
+/**
+ * The settings key an older build wrote the carrier password to. It is not in
+ * SETTINGS_GROUPS, so nothing edits or redacts it by name — dropping the row is
+ * what makes the trunk the only copy.
+ */
+export const CARRIER_SECRET_SETTING = 'carrier_secret';
+
+/** Remove that duplicated password, if a previous build left one behind. */
+export function forgetCarrierSecret({ db = getDb() } = {}) {
+  db.prepare('DELETE FROM settings WHERE key = ?').run(CARRIER_SECRET_SETTING);
+}
+
+/**
+ * Keep the carrier form, so a reset can rebuild the records it made — except the
+ * password, which belongs to the trunk record and nowhere else.
+ */
 export function saveCarrierSettings(input = {}) {
   setSetting('carrier_preset', String(input.preset || ''));
   setSetting('carrier_label', String(input.label || ''));
   setSetting('carrier_host', String(input.host || ''));
   setSetting('carrier_port', String(input.port || 5060));
   setSetting('carrier_username', String(input.username || ''));
-  setSetting('carrier_secret', String(input.secret || ''));
   setSetting('carrier_numbers', normaliseNumbers(input.numbers).join(','));
   setSetting('carrier_destination', String(input.destination || ''));
+  forgetCarrierSecret();
 }
 
-/** The saved carrier form, in the shape buildCarrierPlan takes. */
+/**
+ * The saved carrier form, in the shape buildCarrierPlan takes. `secret` is always
+ * empty: it is not stored here, so an empty value in a rebuild means "keep the
+ * password the trunk already has".
+ */
 export function carrierSettings() {
   return {
     preset: getSetting('carrier_preset', ''),
@@ -220,7 +276,7 @@ export function carrierSettings() {
     host: getSetting('carrier_host', ''),
     port: getSetting('carrier_port', '5060'),
     username: getSetting('carrier_username', ''),
-    secret: getSetting('carrier_secret', ''),
+    secret: '',
     numbers: normaliseNumbers(getSetting('carrier_numbers', '')),
     destination: getSetting('carrier_destination', '')
   };

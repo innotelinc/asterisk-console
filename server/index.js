@@ -31,7 +31,8 @@ import { buildAdapterPanels, normaliseMac } from './adapters.js';
 import { buildProvisioningFile, macFromFilename } from './provisioning.js';
 import { setupSettingUpdates } from './setup.js';
 import {
-  CARRIER_PRESETS, applyCarrierPlan, buildCarrierPlan, carrierSettings, saveCarrierSettings
+  CARRIER_PRESETS, applyCarrierPlan, buildCarrierPlan, carrierSettings, forgetCarrierSecret,
+  saveCarrierSettings
 } from './carrier-setup.js';
 import { RESET_TABLES, resetSystem, resetTable } from './system-reset.js';
 import {
@@ -60,6 +61,11 @@ ensureSchema();
 // start, and kept: rotating it invalidates every unit's provisioning URL, which is
 // exactly what a rotation should do.
 if (!getSetting('provision_token')) setSetting('provision_token', randomBytes(18).toString('base64url'));
+
+// The carrier password belongs on the trunk record, which is the row that
+// registers. Older builds wrote a second copy into settings, where it was not
+// part of the settings schema and so was never redacted; drop it on boot.
+forgetCarrierSecret();
 
 const SCHEMA_VERSION = '1.0.0';
 const app = express();
@@ -125,6 +131,25 @@ const SECRET_KEYS = new Set(
     entity.fields.filter((f) => SECRET_TYPES.has(f.type)).map((f) => f.key)
   )
 );
+
+/**
+ * Settings whose value is a secret: every password-typed item the settings page
+ * declares, plus the key older builds kept the carrier password in. A read-only
+ * account reads the settings page, so it must not be handed any of them.
+ */
+const SECRET_SETTING_KEYS = new Set([
+  ...SETTINGS_GROUPS.flatMap((group) =>
+    group.items.filter((item) => item.type === 'password').map((item) => item.key)
+  ),
+  'carrier_secret'
+]);
+
+function redactSettings(values, session) {
+  if (session?.role !== 'readonly') return values;
+  const out = { ...values };
+  for (const key of SECRET_SETTING_KEYS) delete out[key];
+  return out;
+}
 
 function coerce(field, value) {
   if (value === undefined) return undefined;
@@ -776,19 +801,16 @@ app.get('/api/setup', (req, res) => {
   for (const table of ['extensions', 'trunks', 'dids', 'queues', 'ivrs']) {
     counts[table] = Number(db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c);
   }
-  const values = getSettings();
-  if (req.session.role === 'readonly') delete values.ami_secret;
+  const values = redactSettings(getSettings(), req.session);
   const carrier = carrierSettings();
   res.json({
     completed: getSetting('setup_completed') === '1',
     adminExists: adminExists(),
     counts,
     // The carrier the wizard created, so re-running setup can show what it made
-    // instead of an empty form. Its secret is admin-only, as AMI's is.
-    carrier: {
-      presets: CARRIER_PRESETS,
-      saved: req.session.role === 'readonly' ? { ...carrier, secret: '' } : carrier
-    },
+    // instead of an empty form. It carries no password: that is only on the
+    // trunk record.
+    carrier: { presets: CARRIER_PRESETS, saved: carrier },
     settings: {
       pbx_name: values.pbx_name || '',
       pbx_timezone: values.pbx_timezone || 'UTC',
@@ -1039,7 +1061,7 @@ app.post('/api/setup/complete', requireRole('admin'), (req, res) => {
 // for the carrier records to come back from the form the wizard saved. Users,
 // settings and the audit log are not reachable from here.
 app.get('/api/system/reset', requireRole('admin'), (req, res) => {
-  res.json({ tables: RESET_TABLES, carrier: { ...carrierSettings(), secret: undefined } });
+  res.json({ tables: RESET_TABLES, carrier: carrierSettings() });
 });
 
 app.post('/api/system/reset', requireRole('admin'), (req, res, next) => {
@@ -1059,9 +1081,7 @@ app.post('/api/system/reset', requireRole('admin'), (req, res, next) => {
 // Settings
 // ---------------------------------------------------------------------------
 app.get('/api/settings', (req, res) => {
-  const values = getSettings();
-  if (req.session.role === 'readonly') delete values.ami_secret;
-  res.json({ values });
+  res.json({ values: redactSettings(getSettings(), req.session) });
 });
 
 app.put('/api/settings', requireRole('admin'), (req, res) => {

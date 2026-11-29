@@ -485,6 +485,10 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
     enabled: false, preset: 'voipms', label: '', host: '', port: '5060',
     username: '', secret: '', numbers: '', destination: ''
   });
+  // Finishing can also install or start the engine. That is a choice, not a
+  // side effect of saving the form: a switch an operator is not ready to put live
+  // should be saved and left down, and the review step says which it will be.
+  const [startEngineOnFinish, setStartEngineOnFinish] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { push } = useToast();
@@ -591,15 +595,20 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
         } : null
       });
 
-      // Start what the wizard just configured: an engine that is installed but
-      // stopped is started, and a console with none installs the line the review
-      // row named. A refusal here must not read as a setup that failed.
+      // Start what the wizard just configured, when the review step asked for
+      // it: an engine that is installed but stopped is started, and a console
+      // with none installs the line the review row named. Unchecked, the form is
+      // saved and the engine is left exactly as it is. A refusal here must not
+      // read as a setup that failed.
       let note = 'Setup complete';
+      if (engineChoice && !startEngineOnFinish) {
+        note = `Setup complete; ${engineChoice.label} was left as it is`;
+      }
       try {
-        if (engineChoice?.kind === 'cantus') {
-          if (!engineChoice.running) { await api.installEngine('', 'cantus'); note += '; Cantus is starting'; }
-        } else if (engineChoice) {
-          if (engineChoice.installed) {
+        if (startEngineOnFinish && engineChoice) {
+          if (engineChoice.kind === 'cantus') {
+            if (!engineChoice.running) { await api.installEngine('', 'cantus'); note += '; Cantus is starting'; }
+          } else if (engineChoice.installed) {
             if (!engineChoice.running) { await api.startEngine(); note += '; engine started'; }
           } else {
             await api.installEngine(engineChoice.version, 'asterisk');
@@ -998,6 +1007,31 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                     <span className="mono" style={{ fontSize: 12.5 }}>{value}</span>
                   </div>
                 ))}
+                {engineChoice && !engineChoice.running && (
+                  <label
+                    className="alert info"
+                    style={{ marginTop: 6, alignItems: 'flex-start', cursor: 'pointer' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={startEngineOnFinish}
+                      onChange={(e) => setStartEngineOnFinish(e.target.checked)}
+                      style={{ marginTop: 3 }}
+                    />
+                    <div>
+                      <strong>
+                        {engineChoice.installed
+                          ? `Start ${engineChoice.label} when I finish`
+                          : `Install ${engineChoice.label} and start it when I finish`}
+                      </strong>
+                      <div className="tiny faint" style={{ marginTop: 4 }}>
+                        {engineChoice.installed
+                          ? 'It is installed and stopped. Unchecked, it stays stopped and is started later from this wizard or Settings → Asterisk.'
+                          : 'Pulling the image takes a few minutes. Unchecked, only the form above is saved and nothing is installed; re-run this wizard to install.'}
+                      </div>
+                    </div>
+                  </label>
+                )}
                 <div className="alert info" style={{ marginTop: 6 }}>
                   <Icon name="Lightbulb" size={15} />
                   <div>

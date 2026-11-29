@@ -11,7 +11,9 @@
  * log through this path.
  */
 import { getDb } from './db.js';
-import { applyCarrierPlan, buildCarrierPlan, carrierSettings } from './carrier-setup.js';
+import {
+  applyCarrierPlan, buildCarrierPlan, carrierSettings, storedTrunkSecret
+} from './carrier-setup.js';
 
 export const RESET_TABLES = [
   { id: 'extensions', label: 'Extensions', detail: 'Every extension, with its SIP secret.' },
@@ -32,8 +34,25 @@ export function resetTable(id) {
  * The rebuild is the second half of the point: after clearing trunks, numbers
  * and routes, an operator should not have to retype the carrier form — the
  * wizard kept it, and this writes the same four record sets from it.
+ *
+ * The carrier password is the exception, because it is only stored on the trunk
+ * record: it is read before anything is deleted, so clearing the trunk and
+ * rebuilding it does not produce a trunk that cannot register. An empty password
+ * in the plan means "keep the one the trunk has", so this is also what makes a
+ * rebuild that does not clear trunks a no-op for the credentials.
  */
 export function resetSystem({ clear = [], rebuild = false } = {}, { db = getDb() } = {}) {
+  // Planned before the first DELETE: the plan names the trunk whose password has
+  // to survive the clear.
+  let plan = null;
+  let rebuildError = null;
+  if (rebuild) {
+    const built = buildCarrierPlan(carrierSettings());
+    if (built.error) rebuildError = built.error;
+    else plan = built.plan;
+  }
+  const carriedSecret = plan ? storedTrunkSecret(plan.trunk.name, { db }) : '';
+
   const cleared = {};
   for (const id of clear) {
     const table = resetTable(id);
@@ -43,11 +62,11 @@ export function resetSystem({ clear = [], rebuild = false } = {}, { db = getDb()
   }
 
   let rebuilt = null;
-  let rebuildError = null;
-  if (rebuild) {
-    const built = buildCarrierPlan(carrierSettings());
-    if (built.error) rebuildError = built.error;
-    else rebuilt = applyCarrierPlan(built.plan, { db });
+  if (plan) {
+    rebuilt = applyCarrierPlan(
+      { ...plan, trunk: { ...plan.trunk, secret: plan.trunk.secret || carriedSecret } },
+      { db }
+    );
   }
 
   return {
