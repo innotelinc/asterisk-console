@@ -411,7 +411,7 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All nine travel as patches, in order:
+All ten travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
@@ -423,6 +423,7 @@ git apply <this repo>/deploy/telno/patches/0006-scif-app-bound-domains.patch
 git apply <this repo>/deploy/telno/patches/0007-modal-focus-keeps-caret.patch
 git apply <this repo>/deploy/telno/patches/0008-release-from-customer-not-from-carrier.patch
 git apply <this repo>/deploy/telno/patches/0009-repair-a-number-row.patch
+git apply <this repo>/deploy/telno/patches/0011-loud-undecryptable-secret.patch
 ```
 
 ### Releasing a number, and deleting it at the carrier
@@ -452,6 +453,32 @@ run unless `--apply` is passed:
 docker exec telno node scripts/repair-number.mjs num_9738d54bb1ef +14132642700
 docker exec telno node scripts/repair-number.mjs num_9738d54bb1ef +14132642700 --apply
 ```
+
+### A stored secret that cannot be decrypted
+
+`getSecret()` returns `''` for a vault row it cannot open with the current `SESSION_SECRET`.
+That is the right default — a rotated key must not take the console down — but it made three
+different situations look identical: a fresh install, a rotated `SESSION_SECRET`, and a
+database copied from another install. The console reported VoIP.ms as `not_configured` and
+told the operator to enter credentials the database already held.
+
+Patch 0011 adds `secretState(name)` and `unreadableSecrets()` to `src/lib/vault.js` (`getSecret`
+now logs at `error` rather than `warn`) and gives the carrier the missing distinction. An
+unreadable vault entry with no environment fallback is `code: "secret_unreadable"`, and every
+write path refuses with 409 instead of acting as if the provider were unset:
+
+```
+GET  /api/provider/voipms          200  configured:false, error/code "secret_unreadable",
+                                        unreadableSecrets ["VOIPMS_API_USERNAME","VOIPMS_API_PASSWORD"],
+                                        message: "… stored in the vault but cannot be decrypted with this
+                                        SESSION_SECRET. Re-enter them in Settings -> Numbers from VoIP.ms."
+POST /api/provider/voipms/numbers  409  secret_unreadable  details.secrets [ … ]   (before any carrier call)
+```
+
+The environment stays a real fallback: with `VOIPMS_API_USERNAME` and `VOIPMS_API_PASSWORD` set
+in `.env`, unreadable vault copies block nothing, so a deployment that fills them there is
+unaffected. Deployed as `telno:2026-11-29-p0011b-loud-secret` — that `b` matters, because the
+first build (`…p0011-loud-secret`) carried the same change with mis-encoded arrows in the message.
 
 ### The SCIF app cannot reach the platform
 

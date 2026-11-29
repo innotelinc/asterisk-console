@@ -119,3 +119,35 @@ console as application **38**, `asterisk-console`, uuid
 `innotelinc/asterisk-console`, and its page renders with a Deploy button — so a
 console deploy is now the panel's normal path (or an API token minted under
 Keys & Tokens) instead of editing the generated `docker-compose.yaml` by hand.
+
+## Deploying the console through the panel (2026-11-29)
+
+The first panel-driven deploy of application 38, from its **Redeploy** button —
+no token, no hand edit to the generated compose:
+
+```
+deployment   manual, commit 666fa38, server i2-local, 01m 38s
+image        jbtpvwsy7yiq4cawc4aoqf7n:666fa381e54c919c04c74a80936b2216843571c2
+container    jbtpvwsy7yiq4cawc4aoqf7n-20261129T070258   Up (healthy)
+public       /  200          /api/health  200  {"ok":true,"version":"1.0.0","needsSetup":false}
+```
+
+The old container is removed rather than kept: the log says `Application has
+ports mapped to the host system, rolling update is not supported`, so there is no
+old image left running to fall back to. The panel deploys what is pushed to
+`innotelinc/asterisk-console:main` — the commits in this repository are local, so
+`666fa38` is the remote `main`, not the latest local commit.
+
+Two things this path does differently from the hand-edited compose, both harmless
+on this install and worth knowing before the next deploy:
+
+| Panel behaviour | Effect | Why it does not matter here |
+| --- | --- | --- |
+| `customDockerRunOptions` is refused (`not supported and were not applied: -v, --group-add`), so the container mounts only the `pbx-data` volume | no `/var/run/docker.sock`, no moh bind mount at `/var/lib/asterisk/moh` | Docker is reached with `PBX_DOCKER_HOST=tcp://docker-socket-proxy:2375` over the shared `coolify` network (the proxy answers Docker 29.10.1), and `MOH_PUBLISH_DIR=/data/media/moh` is inside the mounted volume — verified in the new container |
+| the app's **post-deployment command** `apk add --no-cache python3` runs as uid 1000 and ends `ERROR: Unable to open log: Permission denied` | the deploy's last log lines are red | the image already ships `/usr/bin/python3`; the command is a no-op and can be cleared on the app's General page |
+
+If the moh bind mount is ever wanted back for a different install (one that keeps
+`MOH_PUBLISH_DIR` on the stock path), it belongs in the app's **Persistent
+Storage** as a bind mount, not in `customDockerRunOptions`. The docker socket
+cannot be restored this way: `/var/run/docker.sock` is `root:docker 0660` and
+Coolify cannot add the group (`--group-add` is one of the refused options).
