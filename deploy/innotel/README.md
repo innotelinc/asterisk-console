@@ -49,7 +49,7 @@ Reachable, healthy, and **not** this machine's instance:
 
 ```bash
 curl -s https://pbx.innotel.site/api/health
-# {"ok":true,"version":"1.0.0","needsSetup":false}
+# {"ok":true,"version":"1.0.0","bundle":"index-CyVTjOWb.js","commit":"31152cf468f7a53b4c888622f0b6b25774a2a65c","needsSetup":false}
 ```
 
 Forward auth was removed on 2026-11-29. The vhost
@@ -200,7 +200,7 @@ git line rather than a warning.
 
 ### The deploys between, and the count they make
 
-Six panel deploys ran on 2026-11-29, each from the **Redeploy** button and each
+Seven panel deploys ran on 2026-11-29, each from the **Redeploy** button and each
 built from whatever `main` held when the panel cloned it:
 
 | # | Deployment | Commit | Took | What that deploy changed |
@@ -210,7 +210,8 @@ built from whatever `main` held when the panel cloned it:
 | 3 | `gq9fe2mryan2uadlnx5bhz7u` | `71067f7` | 21s | `customDockerRunOptions` cleared; no `group-add` warning in the log |
 | 4 | `da5m5csqyb4jsj7ege3m5d8h` | `c04aa97` | 01m 14s | first image built at `main`; served bundle `index-B-ALESOI.js` |
 | 5 | `hybzubmhitarwgvuqylcc4lh` | `65aa6bb` | 01m 12s | carried `a7f8615` with it; served bundle `index-9nI961se.js` |
-| 6 | `jz19bu8aijrpu5gf7zmpi6ap` | `936cb87` | 01m 05s | current; serves bundle `index-CyVTjOWb.js` |
+| 6 | `jz19bu8aijrpu5gf7zmpi6ap` | `936cb87` | 01m 05s | served bundle `index-CyVTjOWb.js` |
+| 7 | `hkmam7vt8rutfxhxsagiege5` | `31152cf` | 01m 03s | current; `/api/health` names `bundle` and `commit`, bundle unchanged |
 
 The fourth is the deploy that put the setup wizard on the instance: container
 `jbtpvwsy7yiq4cawc4aoqf7n-20261129T160358` on image
@@ -229,25 +230,27 @@ deploy rather than as a deploy of its own, and the served bundle became
 ### What is running now
 
 ```
-container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T182800   Up (healthy)   0 restarts
-image      jbtpvwsy7yiq4cawc4aoqf7n:936cb87d794bdc683e0470f4036883e9831c2992
-digest     sha256:2df840206314b9c81ff02e6feb56c3f4a7bab5dfa2d34ed91df527b4424376fd
-started    2026-11-29T18:29:04Z
+container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T215621   Up (healthy)   0 restarts
+image      jbtpvwsy7yiq4cawc4aoqf7n:31152cf468f7a53b4c888622f0b6b25774a2a65c
+image id   sha256:fac18bcf57acc087e5be8000978ad98975c01a82664ad6f3dd756eb3607712e6
+started    2026-11-29T21:57:24Z
 mounts     …-pbx-data/_data -> /data        (the only mount)
-deployment jz19bu8aijrpu5gf7zmpi6ap   commit 936cb87   i2-local   01m 05s   finished
-/            200      /api/health 200      /api/adapters 401
+deployment hkmam7vt8rutfxhxsagiege5   commit 31152cf   i2-local   01m 03s   finished
+health     {"ok":true,"version":"1.0.0","bundle":"index-CyVTjOWb.js","commit":"31152cf4…","needsSetup":false}
+/            200      /api/adapters 401
 asset      assets/index-CyVTjOWb.js   332626 B   application/javascript; charset=UTF-8
 ```
 
-That is the sixth panel deploy (the list above traces the other five), and it
-replaces `65aa6bb` with `936cb87`. The deploy path behaved as the earlier ones
-did — image rebuilt, old container removed, `New container
-started`, no post-deployment step — and the served bundle moved from
-`index-9nI961se.js` to `index-CyVTjOWb.js`. Searching that file finds the review
-step's Finish checkbox (`and start it when I finish`) and the note it leaves
-when unticked (`was left as it is`).
+That is the seventh panel deploy (the list above traces the other six), and it
+replaces `936cb87` with `31152cf`, the commit that taught `/api/health` to name
+`bundle` and `commit`. The deploy path behaved as the earlier ones did — image
+rebuilt, old container removed, `New container started`, no post-deployment step
+— and the served bundle stayed `index-CyVTjOWb.js`, because only the server
+changed. The block above can now be checked with one request instead of a
+container read: `commit` is the SHA the panel built and `bundle` is the file the
+page loads.
 
-Two checks on this build, both from the browser rather than from the panel:
+Two checks on `936cb87`, both from the browser rather than from the panel:
 
 - **read-only `/api/settings`.** A read-only-scoped API token
   (`POST /api/entities/api_keys` with `role: readonly`) took the place of a
