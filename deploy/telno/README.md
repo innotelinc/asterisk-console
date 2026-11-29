@@ -380,12 +380,17 @@ curl -s -X PATCH https://telno.innotel.site/estate/devices/<id> \
   -d '{"consoleUser":"admin","consolePass":"<the password on the device>"}'
 ```
 
-Both changes travel as patches, in order:
+The Estate section drives it: each device row has a lock action that opens the
+login for that device, the row shows the username once one is saved, and the
+password field starts blank because the API never sends it back.
+
+All three travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
 git apply <this repo>/deploy/telno/patches/0002-device-console-login.patch
 git apply <this repo>/deploy/telno/patches/0003-import-purchased-dids.patch
+git apply <this repo>/deploy/telno/patches/0004-estate-console-login-ui.patch
 ```
 
 The 0002 patch adds the two columns to `devices` in place (`ALTER TABLE`), so an

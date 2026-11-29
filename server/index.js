@@ -289,14 +289,31 @@ const requireRole = (role) => (req, res, next) => {
 // ---------------------------------------------------------------------------
 const ASTERISK_ONLY = ['/api/config', '/api/tools/dialplan-test', '/api/moh/reload', '/api/setup/ami-test'];
 
+/**
+ * Why an Asterisk-only route refused, in the same five-state words the pages
+ * use. "Nothing is running" is true of exactly one of them: with both engines
+ * up the refusal is the opposite problem.
+ */
+function asteriskOnlyReason(engine) {
+  switch (engine.state) {
+    case 'cantus':
+      return 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.';
+    case 'both':
+      return `Asterisk-only: ${engine.label.toLowerCase()} — a split voice plane is not something to write configuration into. ${engine.detail}`;
+    case 'none':
+      return `Asterisk-only, and nothing is running: ${engine.detail}`;
+    default:
+      return `Asterisk-only, and the running engine cannot be confirmed: ${engine.detail}`;
+  }
+}
+
 app.use(ASTERISK_ONLY, async (req, res, next) => {
   const engine = await runningEngine();
   if (engine.kind === 'asterisk') return next();
   res.status(409).json({
-    engine: engine.kind || 'none',
-    error: engine.kind === null
-      ? `Asterisk-only, and nothing is running: ${engine.detail}`
-      : 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.'
+    engine: engine.kind,
+    engineState: engine.state,
+    error: asteriskOnlyReason(engine)
   });
 });
 

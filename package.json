@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node --watch server/index.js",
+    "test": "node --test \"test/**/*.test.js\"",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "node server/index.js",
