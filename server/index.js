@@ -6,7 +6,7 @@
  */
 import express from 'express';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,6 +68,33 @@ if (!getSetting('provision_token')) setSetting('provision_token', randomBytes(18
 forgetCarrierSecret();
 
 const SCHEMA_VERSION = '1.0.0';
+
+// What this process is serving, so a deploy can be identified with one request
+// instead of a shell inside the container. The SPA's entry file carries a
+// content hash and changes whenever the frontend does, which is the name the
+// deploy notes already record; SOURCE_COMMIT is what Coolify gives the running
+// container, so an API-only change still has an identity. Neither is a secret —
+// the bundles are served publicly and the repository is public.
+const BUILD_BUNDLE = bundleName();
+const BUILD_COMMIT =
+  String(process.env.SOURCE_COMMIT || process.env.GIT_COMMIT || '').trim() || null;
+
+/** The built entry bundle, or null in a checkout that has not run `npm run build`. */
+function bundleName() {
+  try {
+    const html = readFileSync(join(WEB_DIST, 'index.html'), 'utf8');
+    const match = html.match(/assets\/(index-[A-Za-z0-9_-]+\.js)/);
+    if (match) return match[1];
+  } catch {
+    // No built SPA here; fall through to the assets directory itself.
+  }
+  try {
+    return readdirSync(join(WEB_DIST, 'assets')).find((name) => /^index-.+\.js$/.test(name)) || null;
+  } catch {
+    return null;
+  }
+}
+
 const app = express();
 app.disable('x-powered-by');
 // Which hops may be believed when they report a client address. The login
@@ -261,7 +288,13 @@ const PUBLIC_PATHS = [
 ];
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, version: SCHEMA_VERSION, needsSetup: !adminExists() });
+  res.json({
+    ok: true,
+    version: SCHEMA_VERSION,
+    bundle: BUILD_BUNDLE,
+    commit: BUILD_COMMIT,
+    needsSetup: !adminExists()
+  });
 });
 
 function adminExists() {
