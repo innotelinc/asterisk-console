@@ -12,6 +12,14 @@ const apply = (store, body) => {
   return store;
 };
 
+/** The server passes the offered version ids; nothing else is a valid line. */
+const applyWith = (store, body) => {
+  for (const [key, value] of Object.entries(setupSettingUpdates(body, { engineVersions: ['22', '24'] }))) {
+    store.set(key, value);
+  }
+  return store;
+};
+
 test("finishing the wizard with an empty ami_secret keeps the installer's generated secret", () => {
   const store = new Map([
     ['ami_secret', 'installer-generated'],
@@ -52,4 +60,42 @@ test('fields the wizard did not send are left alone', () => {
 
   assert.deepEqual([...store.keys()], ['ami_secret', 'pbx_name']);
   assert.equal(store.get('ami_secret'), 'installer-generated');
+});
+
+/*
+ * The review row names an engine. Before this it named one the instance had not
+ * saved: finishing the wizard wrote the AMI fields and left `engine_version`
+ * empty, so pressing Install later started whatever the picker happened to show.
+ */
+test('the engine line the review row names is stored under the installer key', () => {
+  const store = new Map();
+
+  applyWith(store, { pbx_name: 'Reception', engine_version: '24' });
+
+  assert.equal(store.get('pbx_engine_version'), '24');
+});
+
+test('an engine line the console does not offer is not stored', () => {
+  const store = new Map([['pbx_engine_version', '22']]);
+
+  applyWith(store, { engine_version: '23' });
+
+  assert.equal(store.get('pbx_engine_version'), '22');
+  assert.equal(store.has('engine_version'), false);
+});
+
+test('finishing from the existing-PBX form leaves the stored engine line alone', () => {
+  const store = new Map([['pbx_engine_version', '22']]);
+
+  applyWith(store, { pbx_name: 'Reception', engine_version: '' });
+
+  assert.equal(store.get('pbx_engine_version'), '22');
+});
+
+test('without the offered lines, no engine id is stored at all', () => {
+  const store = new Map();
+
+  apply(store, { engine_version: '24' });
+
+  assert.equal(store.has('pbx_engine_version'), false);
 });

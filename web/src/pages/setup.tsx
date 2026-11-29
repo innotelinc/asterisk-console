@@ -70,12 +70,16 @@ function EngineInstaller({
   onChoice
 }: {
   onInstalled: (values: { host: string; port: string; user: string; secret: string; configDir: string }) => void;
-  onChoice: (choice: { kind: EngineChoice; label: string }) => void;
+  // `installed` is whether a container already exists: the review row must not
+  // promise a version that is only a plan.
+  onChoice: (choice: { kind: EngineChoice; label: string; version: string; installed: boolean }) => void;
 }) {
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [kind, setKind] = useState<EngineChoice>('asterisk');
   const [version, setVersion] = useState('22');
   const [busy, setBusy] = useState(false);
+  // Kept apart from `busy` so a stop does not put the Install button's spinner on.
+  const [powerBusy, setPowerBusy] = useState(false);
   const [error, setError] = useState('');
   const [fallback, setFallback] = useState<EngineCommand | null>(null);
   const [build, setBuild] = useState<{ version: string; image: string; command: string } | null>(null);
@@ -135,6 +139,22 @@ function EngineInstaller({
     }
   };
 
+  // Start and stop power the container the installer made; install is the only
+  // thing that recreates it, so these keep the configuration and AMI secret.
+  const power = async (action: 'start' | 'stop') => {
+    setError('');
+    setPowerBusy(true);
+    try {
+      if (action === 'start') await api.startEngine();
+      else await api.stopEngine();
+      await load();
+    } catch (err: any) {
+      setError(err.message || `The engine could not be ${action === 'start' ? 'started' : 'stopped'}`);
+    } finally {
+      setPowerBusy(false);
+    }
+  };
+
   const copy = async (text: string, which: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -152,7 +172,10 @@ function EngineInstaller({
   const choiceLabel = kind === 'cantus'
     ? 'Cantus'
     : (engine?.versions.find((v) => v.id === version)?.label || `Asterisk ${version}`);
-  useEffect(() => { onChoice({ kind, label: choiceLabel }); }, [kind, choiceLabel]);
+  const installed = kind === 'cantus' ? engine?.kind === 'cantus' : Boolean(engine?.installed);
+  useEffect(() => {
+    onChoice({ kind, label: choiceLabel, version: kind === 'asterisk' ? version : '', installed });
+  }, [kind, choiceLabel, version, installed]);
 
   // Fetched when the disclosure opens: it is only interesting on a host whose
   // rolling registry image is an older release than the line is on.
@@ -273,6 +296,31 @@ function EngineInstaller({
               : <Icon name="Download" size={15} />}
             {engine?.installed ? 'Reinstall this version' : 'Start Asterisk'}
           </button>
+        </Field>
+        <Field
+          label="Power"
+          hint={engine?.installed
+            ? `The console's container is ${engine.installed.status || 'stopped'}. Starting or stopping it leaves its configuration and AMI secret exactly as the last install wrote them.`
+            : 'These switch the container the console installs; there is none yet, so install a version first.'}
+        >
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => power('start')}
+              disabled={busy || powerBusy || running || !engine?.installed || engine.installed.running}
+            >
+              <Icon name="Play" size={15} /> Start engine
+            </button>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => power('stop')}
+              disabled={busy || powerBusy || running || !engine?.installed?.running}
+            >
+              <Icon name="Square" size={15} /> Stop engine
+            </button>
+          </div>
         </Field>
       </div>
       )}
@@ -410,7 +458,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
   const [createdExt, setCreatedExt] = useState<string | null>(null);
   const [amiTest, setAmiTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [amiMode, setAmiMode] = useState<'external' | 'install'>('external');
-  const [engineChoice, setEngineChoice] = useState<{ kind: EngineChoice; label: string } | null>(null);
+  const [engineChoice, setEngineChoice] = useState<{ kind: EngineChoice; label: string; version: string; installed: boolean } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { push } = useToast();
@@ -489,7 +537,13 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
     setError('');
     setBusy(true);
     try {
-      await api.completeSetup(values);
+      // The review row names an engine, so that choice is saved with the rest:
+      // an empty id means the wizard was on the existing-PBX form, and the
+      // server leaves the stored line alone.
+      await api.completeSetup({
+        ...values,
+        engine_version: engineChoice?.kind === 'asterisk' ? engineChoice.version : ''
+      });
       push('Setup complete');
       onDone();
     } catch (err: any) {
@@ -622,8 +676,11 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                 </div>
                 {amiMode === 'install' && (
                   <EngineInstaller
-                    onChoice={(next) => setEngineChoice((prev) =>
-                      (prev?.kind === next.kind && prev?.label === next.label ? prev : next))}
+                    onChoice={(next) => setEngineChoice((prev) => (prev
+                      && prev.kind === next.kind
+                      && prev.label === next.label
+                      && prev.version === next.version
+                      && prev.installed === next.installed ? prev : next))}
                     onInstalled={(values) => {
                       set({
                         ami_host: values.host,
@@ -754,7 +811,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                   ['Language', LANGUAGES.find(([value]) => value === values.pbx_language)?.[1] || values.pbx_language],
                   ['Config directory', values.ast_config_dir || '/etc/asterisk'],
                   ['Engine', engineChoice
-                    ? engineChoice.label
+                    ? `${engineChoice.label}${engineChoice.installed ? '' : ' — not installed yet'}`
                     : amiReady
                       ? `Existing PBX at ${values.ami_host}:${values.ami_port || 5038} as ${values.ami_user}`
                       : 'Not configured (offline mode)'],

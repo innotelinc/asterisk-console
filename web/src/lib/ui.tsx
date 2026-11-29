@@ -8,7 +8,7 @@ import {
   Moon, Sun, Menu, RefreshCw, Download, Upload, Copy, Play, Save, AlertTriangle,
   Info, Server, Cpu, HardDrive, MemoryStick, Network, PhoneIncoming, PhoneOutgoing,
   Gauge, Wifi, Zap, CircleCheck, CircleX, ExternalLink, Filter, ArrowRight, Loader2,
-  CircleSlash, Lightbulb, FileCode2, Workflow, ShieldAlert, Database
+  CircleSlash, Lightbulb, FileCode2, Workflow, ShieldAlert, Database, Square
 } from 'lucide-react';
 import type { Field } from './api';
 
@@ -22,7 +22,7 @@ const ICONS: Record<string, any> = {
   Moon, Sun, Menu, RefreshCw, Download, Upload, Copy, Play, Save, AlertTriangle,
   Info, Server, Cpu, HardDrive, MemoryStick, Network, PhoneIncoming, PhoneOutgoing,
   Gauge, Wifi, Zap, CircleCheck, CircleX, ExternalLink, Filter, ArrowRight, Loader2,
-  CircleSlash, Lightbulb, FileCode2, Workflow, ShieldAlert, Database
+  CircleSlash, Lightbulb, FileCode2, Workflow, ShieldAlert, Database, Square
 };
 
 export function Icon({ name, size = 16, ...rest }: { name: string; size?: number; [k: string]: any }) {

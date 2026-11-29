@@ -33,6 +33,7 @@ import { setupSettingUpdates } from './setup.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
+  startEngineContainer, stopEngineContainer,
   ENGINES, engineKind, runningEngine, engineSnapshot, startCantusInstall, cantusCommand, cantusCompose
 } from './pbx-engine.js';
 import {
@@ -972,8 +973,31 @@ app.get('/api/setup/engine/build', requireRole('admin'), (req, res) => {
   res.json({ version, image: engineSourceImage(engineVersion(version)), command: engineBuildCommand(version) });
 });
 
+// Start and stop the engine the console installed. Install recreates the
+// container; these two only power it, so the configuration and the AMI secret
+// survive a stop and a start.
+app.post('/api/setup/engine/start', requireRole('admin'), async (req, res, next) => {
+  try {
+    const result = await startEngineContainer();
+    audit({ actor: req.session.username, action: 'engine_start', entity: 'settings', detail: { container: ENGINE_CONTAINER, ...result }, ip: req.ip });
+    res.status(result.error ? 409 : 200).json(result);
+  } catch (err) { next(err); }
+});
+
+app.post('/api/setup/engine/stop', requireRole('admin'), async (req, res, next) => {
+  try {
+    const result = await stopEngineContainer();
+    audit({ actor: req.session.username, action: 'engine_stop', entity: 'settings', detail: { container: ENGINE_CONTAINER, ...result }, ip: req.ip });
+    res.status(result.error ? 409 : 200).json(result);
+  } catch (err) { next(err); }
+});
+
 app.post('/api/setup/complete', requireRole('admin'), (req, res) => {
-  const updates = setupSettingUpdates(req.body || {});
+  // The offered version ids are passed in so the stored line is always one the
+  // picker can show again.
+  const updates = setupSettingUpdates(req.body || {}, {
+    engineVersions: ENGINE_VERSIONS.map((v) => v.id)
+  });
   const saved = Object.keys(updates);
   for (const [key, value] of Object.entries(updates)) setSetting(key, value);
   setSetting('setup_completed', '1');

@@ -574,6 +574,57 @@ export function startEngineInstall(version) {
   return { started: true };
 }
 
+/**
+ * Start the Asterisk container the console installed, without touching it.
+ *
+ * Install is the route that creates and recreates a container; this one only
+ * powers the existing one on, so its published ports, configuration and AMI
+ * secret are exactly what the last install left. Nothing to start is an answer,
+ * not an error: a first-run console has no container until Install is pressed.
+ */
+export async function startEngineContainer() {
+  if (!dockerAvailable()) {
+    return {
+      started: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}. Start it on the host, or give the console a Docker socket or proxy.`
+    };
+  }
+  const existing = await findContainer().catch(() => null);
+  if (!existing) {
+    return { started: false, error: 'No Asterisk container exists yet. Install a version first; this button starts the one the console made.' };
+  }
+  if (existing.State === 'running') return { started: true, alreadyRunning: true };
+
+  await docker('POST', `/containers/${existing.Id}/start`);
+  // The AMI client may still be holding the socket it opened while the engine
+  // was down; reconnect so the console reports the engine, not its last attempt.
+  restartAmi();
+  return { started: true };
+}
+
+/**
+ * Stop the Asterisk container, keeping it and its configuration.
+ *
+ * Stopping is reversible with startEngineContainer(); removing the container is
+ * what install does, and that is the only path that rewrites the configuration.
+ */
+export async function stopEngineContainer() {
+  if (!dockerAvailable()) {
+    return {
+      stopped: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}. Stop it on the host, or give the console a Docker socket or proxy.`
+    };
+  }
+  const existing = await findContainer().catch(() => null);
+  if (!existing) return { stopped: false, error: 'No Asterisk container exists, so there is nothing to stop.' };
+  if (existing.State !== 'running') return { stopped: true, alreadyStopped: true };
+
+  await docker('POST', `/containers/${existing.Id}/stop?t=10`);
+  return { stopped: true };
+}
+
 /** What the wizard shows: the chosen engine, Docker availability, what is running. */
 export async function engineStatus() {
   const running = await runningEngine({ fresh: true });

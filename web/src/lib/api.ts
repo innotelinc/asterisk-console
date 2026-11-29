@@ -200,6 +200,15 @@ export const api = {
   engineState: () => request<EngineState>('/api/setup/engine'),
   adapters: () => request<AdapterPanels>('/api/adapters'),
   faxPreflight: () => request<FaxPreflight>('/api/fax/preflight'),
+  // Power the container the installer made, without pulling or recreating it.
+  startEngine: () =>
+    request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string }>(
+      '/api/setup/engine/start', { method: 'POST' }
+    ),
+  stopEngine: () =>
+    request<{ stopped: boolean; alreadyStopped?: boolean; needsDocker?: boolean; error?: string }>(
+      '/api/setup/engine/stop', { method: 'POST' }
+    ),
   installEngine: (version: string, engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string; command?: string; compose?: string }>(
       '/api/setup/engine/install', { method: 'POST', body: { version, engine } }
