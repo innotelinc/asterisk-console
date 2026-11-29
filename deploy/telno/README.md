@@ -81,6 +81,34 @@ or on the RTP range. That is the trade: the preview proves sign-in, database,
 console, directory and API; handset registration, carrier calls, audio and fax
 are only provable at cutover, because they need 5060 and 10000–10100.
 
+## Router forwards
+
+What the router forwards to **192.168.1.53**. Give the host a DHCP reservation,
+otherwise the forwards follow the address into whatever leases it next.
+
+| Port | Proto | What it carries | Needed |
+| --- | --- | --- | --- |
+| 5060 | udp | SIP signalling for handsets and the carrier trunk | **required** |
+| 10000–10100 | udp | RTP media, matching `rtp.conf` | **required** |
+| 8080 | tcp | console, API and device provisioning | only when fetched from outside; TLS terminates in the proxy |
+| 8089 | tcp | browser softphone SIP over WSS | only for softphones outside the LAN |
+
+Never forward **5038** (AMI — it can command the switch) or **8088** (ARI). Both
+are container-local by design. **5062/udp** is the SIP↔Cantus edge: it is LAN
+only, and a handset on the LAN registers against 5060 rather than through the
+edge's loopback address.
+
+Measured on .53 at the cutover, so the forwards match what is actually bound:
+
+| Listener | Answers | Role |
+| --- | --- | --- |
+| udp/5060 | `401 Unauthorized` to an unauthenticated OPTIONS | PJSIP — where handsets register |
+| udp/5062 | `200 OK` to OPTIONS | SIP↔Cantus edge, LAN only |
+| tcp/8080 | console and API | proxy, or LAN |
+| tcp/8089 | browser softphone WSS | LAN, relayed same-origin |
+| tcp/5038 | AMI | host only — never forwarded |
+| tcp/8088 | ARI | host only — never forwarded |
+
 ## 1. Preflight (on .53)
 
 - Docker Engine + Compose v2.
@@ -216,6 +244,101 @@ Verify, in this order:
 5. a fax in and out with `FAX_T38=false`;
 6. a call record appears in the console.
 
+### Handset settings (2026-11 cutover)
+
+The three stock handsets enrolled in this deployment. These are the settings they
+were given by hand during the cutover, while the profiles still named the edge's
+loopback address.
+
+| Device | LAN address | MAC | Extension | Line |
+| --- | --- | --- | --- | --- |
+| Yealink T54W | 192.168.1.10 | 80:5E:0C:37:0B:51 | 101 | Account 1 → Register |
+| Grandstream HT802 | 192.168.1.45 | C0:74:AD:3E:D8:20 | 102 | FXS Port 1 (fax machine) |
+| Grandstream DP750 | 192.168.1.5 | C0:74:AD:39:07:06 | 103 | Account 3, SIP Profile 1 |
+
+Identical on all three:
+
+```
+SIP server / registrar : 192.168.1.53
+Port                   : 5060
+Transport              : UDP
+Auth ID                : the extension (same as the user ID)
+Password               : that extension's secret — the <secret> element of
+                         /provision/terminal/<mac>.xml for the device
+Codecs                 : PCMU first, then PCMA
+DTMF                   : RFC 2833
+STUN / outbound proxy  : none — all three are on the LAN
+Registration expiry    : 300 s
+```
+
+Per device:
+
+- **T54W.** Account 1 only. Account 2 has to stay cleared: it held a second copy
+  of `102` aimed at the previous PBX, which duplicates the ATA's extension and
+  rings the desk phone on faxes.
+- **HT802.** Port 1 only, Port 2 inactive. The unit's admin password was reset
+  during the cutover; the console's ATA page reads the same value from
+  `ATA_PASSWORD`, so set it there (Settings → Vault) before expecting that page
+  to work.
+- **DP750.** SIP server and outbound proxy both point at `192.168.1.53:5060`.
+  Accounts 1 and 2 — the previous PBX's 301 and 302 — were cleared. Account 3
+  carries `103` on SIP Profile 1.
+
+A reconfigured base only re-registers on reboot or at the end of its registration
+window, so a handset showing the new server but *not registered* is waiting, not
+failing. Prove the credentials independently before chasing the phone: a
+REGISTER with the extension's secret from any machine on the LAN answers `401`
+and then `200 OK` under digest.
+
+### What a profile hands a handset
+
+Two different facts were tangled here, and they belong in different places:
+
+| Fact | Where it lives |
+| --- | --- |
+| Which address a handset registers against | the app's profile generator: `PROVISIONING_SIP_DOMAIN`:`PROVISIONING_SIP_PORT` while Cantus is off, `CANTUS_SIP_EDGE` while it is on |
+| That the call bridges to Cantus, and that fax is out of scope | the app's profile generator, emitted only while `CANTUS_ENABLED=true` |
+| Whether Cantus is running at all, and what the edge is called | this deployment's `.env` |
+
+So `CANTUS_SIP_EDGE` stays what its name says — the SIP↔Cantus edge — and is
+empty on an Asterisk-only deployment. It is not a way to point handsets at the
+switch's own socket: doing that made every profile claim a Cantus bridge to
+`7443`, a port nothing was listening on, and repeat a fax caveat that only holds
+over Cantus. Nor is the edge's loopback default (`127.0.0.1:5062`) an answer — a
+handset given it registers to itself, which looks exactly like a registration
+that never happens.
+
+That profile change is in the app, which is a separate repository, so it travels
+with this deployment as a patch:
+
+```bash
+cd /opt/telno-src
+git apply <this repo>/deploy/telno/patches/0001-profile-sip-server-and-fax-facts.patch
+```
+
+With Cantus off a profile now says what is true:
+
+```xml
+<sip role="handset">
+  <register>sip:192.168.1.53:5060</register>
+  <transport>udp/5060</transport>
+  <fax>supported-over-sip</fax>
+</sip>
+```
+
+With `CANTUS_ENABLED=true` and an edge set, it gains
+`<bridged-to>cantus://…:7443</bridged-to>` and flips `<fax>` to
+`unsupported-on-cantus`. The compat file's `P47` follows the same rule.
+
+Confirm what a handset would actually pull:
+
+```bash
+curl -s http://127.0.0.1:8080/provision/terminal/805E0C370B51.xml | grep -A4 '<sip'
+```
+
+Fetching a profile rotates that device's check-in token; it never changes the
+line's secret, so a handset already registered keeps working.
+
 ## 6. Rollback
 
 Any time before the volumes are deleted:
@@ -260,8 +383,11 @@ machine that is not .53.
   `ALLOW_INSECURE_PUBLIC_URL`.
 - **AMI is exposed** on host networking (`bindaddr = 0.0.0.0:5038`). Firewall it
   to 127.0.0.1 and the proxy — it is the interface that can command the switch.
-- **Cantus** stays off until a gateway exists on the LAN. Enabling it without
-  `CANTUS_SIP_EDGE` leaves SIP-only handsets with nowhere to register.
+- **Cantus** stays off until a gateway exists on the LAN, and `CANTUS_SIP_EDGE`
+  stays empty until one does: it names the edge, and a profile only claims a
+  Cantus bridge while `CANTUS_ENABLED=true`. Until then handsets register against
+  `PROVISIONING_SIP_DOMAIN`, so switching to Cantus is a change of two values in
+  `.env`, not an edit to every handset.
 - **Fax** is a call on the switch. T.38 stays off for VoIP.ms; a fax behind an
   analog adaptor on Cantus would need its own SIP path.
 - **First build is long and online.** It downloads the Asterisk tarball and
