@@ -29,6 +29,7 @@ import { recordInboundFax, deliverFax } from './fax.js';
 import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
 import { buildAdapterPanels, normaliseMac } from './adapters.js';
 import { buildProvisioningFile, macFromFilename } from './provisioning.js';
+import { setupSettingUpdates } from './setup.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
@@ -972,21 +973,9 @@ app.get('/api/setup/engine/build', requireRole('admin'), (req, res) => {
 });
 
 app.post('/api/setup/complete', requireRole('admin'), (req, res) => {
-  const body = req.body || {};
-  const keys = [
-    'pbx_name', 'pbx_timezone', 'pbx_language',
-    'ami_host', 'ami_port', 'ami_user', 'ami_secret', 'ast_config_dir'
-  ];
-  const saved = [];
-  for (const key of keys) {
-    if (body[key] === undefined) continue;
-    // The engine installer generates the AMI secret and stores it before the
-    // wizard comes back. An empty field means this form never saw that value,
-    // not that the account should be left with no secret.
-    if (key === 'ami_secret' && body[key] === '') continue;
-    setSetting(key, body[key]);
-    saved.push(key);
-  }
+  const updates = setupSettingUpdates(req.body || {});
+  const saved = Object.keys(updates);
+  for (const [key, value] of Object.entries(updates)) setSetting(key, value);
   setSetting('setup_completed', '1');
   // The AMI client holds a socket opened with the old credentials.
   if (saved.some((key) => key.startsWith('ami_'))) restartAmi();

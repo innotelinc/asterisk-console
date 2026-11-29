@@ -65,7 +65,13 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * Install Asterisk from the wizard, or print the install for a host the console
  * cannot reach. Progress is polled: the first image pull outlives a request.
  */
-function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string; port: string; user: string; secret: string; configDir: string }) => void }) {
+function EngineInstaller({
+  onInstalled,
+  onChoice
+}: {
+  onInstalled: (values: { host: string; port: string; user: string; secret: string; configDir: string }) => void;
+  onChoice: (choice: { kind: EngineChoice; label: string }) => void;
+}) {
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [kind, setKind] = useState<EngineChoice>('asterisk');
   const [version, setVersion] = useState('22');
@@ -140,6 +146,13 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
   };
 
   const chosen = engine?.versions.find((v) => v.id === version);
+
+  // The review step names the engine chosen here, so the choice has to leave
+  // this component. It is what the install starts, not what is running yet.
+  const choiceLabel = kind === 'cantus'
+    ? 'Cantus'
+    : (engine?.versions.find((v) => v.id === version)?.label || `Asterisk ${version}`);
+  useEffect(() => { onChoice({ kind, label: choiceLabel }); }, [kind, choiceLabel]);
 
   // Fetched when the disclosure opens: it is only interesting on a host whose
   // rolling registry image is an older release than the line is on.
@@ -397,6 +410,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
   const [createdExt, setCreatedExt] = useState<string | null>(null);
   const [amiTest, setAmiTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [amiMode, setAmiMode] = useState<'external' | 'install'>('external');
+  const [engineChoice, setEngineChoice] = useState<{ kind: EngineChoice; label: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { push } = useToast();
@@ -594,7 +608,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                   <button
                     className={`btn ${amiMode === 'external' ? 'primary' : ''}`}
                     type="button"
-                    onClick={() => setAmiMode('external')}
+                    onClick={() => { setAmiMode('external'); setEngineChoice(null); }}
                   >
                     <Icon name="Server" size={15} /> Connect to an existing PBX
                   </button>
@@ -608,6 +622,8 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                 </div>
                 {amiMode === 'install' && (
                   <EngineInstaller
+                    onChoice={(next) => setEngineChoice((prev) =>
+                      (prev?.kind === next.kind && prev?.label === next.label ? prev : next))}
                     onInstalled={(values) => {
                       set({
                         ami_host: values.host,
@@ -737,7 +753,11 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                   ['Timezone', values.pbx_timezone || 'UTC'],
                   ['Language', LANGUAGES.find(([value]) => value === values.pbx_language)?.[1] || values.pbx_language],
                   ['Config directory', values.ast_config_dir || '/etc/asterisk'],
-                  ['AMI', amiReady ? `${values.ami_host}:${values.ami_port || 5038} as ${values.ami_user}` : 'Not configured (offline mode)'],
+                  ['Engine', engineChoice
+                    ? engineChoice.label
+                    : amiReady
+                      ? `Existing PBX at ${values.ami_host}:${values.ami_port || 5038} as ${values.ami_user}`
+                      : 'Not configured (offline mode)'],
                   ['First extension', createdExt || 'Not created']
                 ].map(([label, value]) => (
                   <div key={label} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
