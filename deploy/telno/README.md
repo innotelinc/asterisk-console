@@ -411,7 +411,7 @@ The Estate section drives it: each device row has a lock action that opens the
 login for that device, the row shows the username once one is saved, and the
 password field starts blank because the API never sends it back.
 
-All four travel as patches, in order:
+All five travel as patches, in order:
 
 ```bash
 cd /opt/telno-src
@@ -419,7 +419,28 @@ git apply <this repo>/deploy/telno/patches/0002-device-console-login.patch
 git apply <this repo>/deploy/telno/patches/0003-import-purchased-dids.patch
 git apply <this repo>/deploy/telno/patches/0004-estate-console-login-ui.patch
 git apply <this repo>/deploy/telno/patches/0005-vendor-provisioning-configs.patch
+git apply <this repo>/deploy/telno/patches/0006-scif-app-bound-domains.patch
 ```
+
+### The SCIF app cannot reach the platform
+
+`native/capacitor.config.json` sets `limitsNavigationsToAppBoundDomains`, and WebKit honours it for
+every request the page makes, not just navigation. Without a matching `WKAppBoundDomains` entry in
+`Info.plist`, `/api` calls are refused while the page itself still renders — which surfaces in the
+app as **"Cannot reach the platform. Is the container running?"** while the same URL works in Safari.
+
+Patch 0006 adds the key to `Info.additions.plist` (merged into `Info.plist` by
+`native/scripts/ios-prep.mjs`) and makes `npm run origin` rewrite it, so the origin and its
+app-bound domain cannot drift apart:
+
+```bash
+cd native
+npm run origin -- https://telno.services   # sets server.url, allowNavigation and WKAppBoundDomains
+npm run ios                                 # re-cut the project; a config change needs a rebuild
+```
+
+After a rebuild the app must be reinstalled on the phone: `WKAppBoundDomains` is read from the app
+bundle, so an old build keeps the old list.
 
 The 0002 patch adds the two columns to `devices` in place (`ALTER TABLE`), so an
 existing estate keeps its rows; nothing else needs migrating.
