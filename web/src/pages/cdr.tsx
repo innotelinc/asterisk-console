@@ -158,7 +158,11 @@ export function CallsPage({ navigate }: { navigate: (h: string) => void }) {
       <div className="page-head">
         <div className="grow">
           <h1>Call activity</h1>
-          <p>Live channel state, streamed from the server every 4 seconds.</p>
+          <p>
+            {tick?.engine === 'cantus'
+              ? 'Cantus is the running engine: channel events are Asterisk\u2019s, so nothing is streamed here.'
+              : 'Live channel state, streamed from the server every 4 seconds.'}
+          </p>
         </div>
         <div className="page-actions">
           <span className={`badge ${connected ? 'ok' : 'warn'}`}>

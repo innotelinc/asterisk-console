@@ -31,7 +31,10 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
   const k = data.kpis;
   const sys = tick?.system || data.system;
   const calls = tick?.calls || [];
-  const amiOk = tick?.ami?.connected ?? data.ami?.connected;
+  const cantus = meta.app.engine?.kind === 'cantus';
+  // AMI belongs to Asterisk. Under Cantus there is no link to report on, however
+  // a leftover socket from before the switch may still answer.
+  const amiOk = !cantus && (tick?.ami?.connected ?? data.ami?.connected);
 
   return (
     <>
@@ -175,7 +178,12 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
         <div className="card">
           <div className="card-head">
             <div className="grow"><h3>System health</h3><p>{sys.hostname}</p></div>
-            <span className={`dot ${amiOk ? 'ok' : 'warn'}`} title={amiOk ? 'AMI connected' : 'AMI not configured'} />
+            <span
+              className={`dot ${amiOk ? 'ok' : 'warn'}`}
+              title={cantus
+                ? 'Cantus is the running engine; there is no AMI link'
+                : amiOk ? 'AMI connected' : 'AMI not configured'}
+            />
           </div>
           <div className="card-body col" style={{ gap: 12 }}>
             <HealthRow icon="Server" label="Uptime" value={fmtUptime(sys.uptimeSeconds)} />
@@ -185,6 +193,7 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
               <div className="bar-fill" style={{ width: `${sys.memoryPct}%`, background: sys.memoryPct > 85 ? 'var(--danger)' : 'var(--accent)' }} />
             </div>
             <HealthRow icon="Database" label="Storage" value="SQLite (WAL)" />
+            <HealthRow icon="Asterisk" label="Voice engine" value={cantus ? 'Cantus (no AMI)' : 'Asterisk'} />
             <HealthRow icon="Boxes" label="Modules" value={`${meta.modules.length} consolidated`} />
           </div>
         </div>

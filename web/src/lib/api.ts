@@ -50,7 +50,12 @@ export type Entity = {
   order?: string; configFile?: string; system?: boolean; ai?: 'recording' | 'jingle';
 };
 export type Meta = {
-  app: { name: string; version: string; asteriskConfigDir: string; amiConfigured: boolean; seeded: boolean; setupCompleted: boolean };
+  app: {
+    name: string; version: string; asteriskConfigDir: string; amiConfigured: boolean;
+    /** Which engine is running; pages that only work against Asterisk read this. */
+    engine: { kind: EngineChoice; label: string };
+    seeded: boolean; setupCompleted: boolean;
+  };
   nav: { id: string; label: string; items: { key?: string; entity?: string; label: string; icon: string }[] }[];
   entities: Record<string, Entity>;
   settingsGroups: { group: string; items: Field[] }[];

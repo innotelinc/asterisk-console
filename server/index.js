@@ -131,6 +131,12 @@ function publicMeta() {
       version: SCHEMA_VERSION,
       asteriskConfigDir: getSetting('ast_config_dir', '/etc/asterisk'),
       amiConfigured: amiConfigured(),
+      // Which engine this switch is running. Pages that only mean something
+      // against Asterisk read this rather than guessing from a failed AMI login.
+      engine: {
+        kind: engineKind(),
+        label: (ENGINES.find((e) => e.id === engineKind()) || { label: 'Asterisk' }).label
+      },
       seeded: !isEmpty(),
       setupCompleted: getSetting('setup_completed') === '1'
     },
@@ -266,6 +272,23 @@ const requireRole = (role) => (req, res, next) => {
   if (!hasRole(req.session, role)) return res.status(403).json({ error: `Requires ${role} privileges` });
   next();
 };
+
+// ---------------------------------------------------------------------------
+// Asterisk-only surface
+//
+// Generated configuration, the dialplan tester and AMI only mean something when
+// Asterisk is the running engine. Under Cantus these answer 409 with the reason,
+// so no stale tab can report a success that never reached a PBX.
+// ---------------------------------------------------------------------------
+const ASTERISK_ONLY = ['/api/config', '/api/tools/dialplan-test', '/api/moh/reload', '/api/setup/ami-test'];
+
+app.use(ASTERISK_ONLY, (req, res, next) => {
+  if (engineKind() === 'asterisk') return next();
+  res.status(409).json({
+    engine: 'cantus',
+    error: 'Asterisk-only: this switch is running Cantus, which keeps its own routes and has no AMI.'
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Meta
@@ -1046,6 +1069,7 @@ app.get('/api/audit', (req, res) => {
 // Dashboard
 // ---------------------------------------------------------------------------
 function dashboardPayload() {
+  const engine = engineKind();
   const db = getDb();
   const count = (sql, ...p) => Number(db.prepare(sql).get(...p).c);
   const today = new Date().toISOString().slice(0, 10);
@@ -1075,6 +1099,7 @@ function dashboardPayload() {
   ).all().map((r) => ({ label: r.dst, value: Number(r.c) }));
 
   return {
+    engine,
     kpis: {
       extensions: count('SELECT COUNT(*) AS c FROM extensions WHERE enabled = 1'),
       trunks: count('SELECT COUNT(*) AS c FROM trunks WHERE enabled = 1'),
@@ -1111,13 +1136,16 @@ const sseClients = new Set();
 
 function broadcast() {
   const ami = getAmiState();
+  const engine = engineKind();
   // The channel list is what Asterisk reports. With no AMI link there is no
   // channel source at all, so an unconfigured console reports no active calls
-  // rather than inventing any.
-  const calls = ami.connected ? ami.channels : [];
+  // rather than inventing any — and under Cantus there never is one, whatever a
+  // leftover AMI socket might still be saying.
+  const calls = engine === 'asterisk' && ami.connected ? ami.channels : [];
   const payload = JSON.stringify({
     type: 'tick',
     at: new Date().toISOString(),
+    engine,
     system: hostStats(),
     ami,
     calls,

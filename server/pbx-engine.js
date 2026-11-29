@@ -394,6 +394,36 @@ function settingsForEngine() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Wait for a container's own healthcheck.
+ *
+ * Cantus ships `health` precisely so a supervisor can ask this, and the image's
+ * compose file uses it. Polling the state alone would call a container "running"
+ * a second before it exits on a bad config, which is the failure that looks like
+ * success.
+ */
+async function waitForHealthy(name, deadlineMs = 90000) {
+  const until = Date.now() + deadlineMs;
+  let last = 'no state yet';
+  while (Date.now() < until) {
+    try {
+      const res = await docker('GET', `/containers/${name}/json`);
+      const state = res.json?.State || {};
+      const health = state.Health?.Status;
+      if (state.Status === 'exited' || state.Status === 'dead') {
+        return { ok: false, reason: `it exited with code ${state.ExitCode}` };
+      }
+      if (health === 'healthy') return { ok: true };
+      if (health === 'unhealthy') return { ok: false, reason: 'its healthcheck reported unhealthy' };
+      last = health ? `health is ${health}` : `state is ${state.Status || 'unknown'}`;
+    } catch (err) {
+      last = err.message;
+    }
+    await sleep(1500);
+  }
+  return { ok: false, reason: last };
+}
+
 /** Wait for AMI to answer, which is the first moment the console can use it. */
 async function waitForAmi({ host, port, user, secret }, deadlineMs = 90000) {
   const until = Date.now() + deadlineMs;
@@ -750,7 +780,8 @@ export function writeCantusConfig({ relayHost = CANTUS_ALIAS } = {}) {
   const port = cantusPort();
   const relay = { bind: `0.0.0.0:${port}`, stats: 60 };
   const node = {
-    id: getSetting('pbx_name', '') || 'switch',
+    // An id, not a display name: keep it to what a registry key can hold.
+    id: (getSetting('pbx_name', '') || 'switch').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || 'switch',
     bind: `0.0.0.0:${port}`,
     relay: `${relayHost}:${port}`,
     stats: 60
@@ -831,6 +862,9 @@ export function startCantusInstall() {
   installState = { phase: 'pulling', message: `Pulling ${image}…`, error: null, startedAt: new Date().toISOString(), finishedAt: null };
 
   installRunning = (async () => {
+    // Tracked so a failure can say what it left behind instead of leaving the
+    // operator to discover that Asterisk was stopped and nothing replaced it.
+    let asteriskStopped = false;
     try {
       const split = image.lastIndexOf(':');
       const repo = split > image.lastIndexOf('/') ? image.slice(0, split) : image;
@@ -853,16 +887,26 @@ export function startCantusInstall() {
       const pbx = await findContainer().catch(() => null);
       if (pbx) {
         await docker('POST', `/containers/${pbx.Id}/stop?t=10`).catch(() => {});
+        asteriskStopped = true;
       }
 
       const base = await dataMountBase(cantusDir());
       const mounts = [cantusMount(base)];
       const labels = { 'com.asterisk-console.engine': 'cantus' };
-      const make = (name, cmd, ports, alias) => ({
+      const make = (name, cmd, ports, alias, configPath) => ({
         Image: image,
         Cmd: cmd,
         Env: [`CANTUS_SECRET=${secret}`],
         Labels: labels,
+        // The image ships `health`; use it rather than assuming a live process is
+        // a working engine.
+        Healthcheck: {
+          Test: ['CMD', 'perl', '-Ilib', 'bin/cantus', 'health', '--config', configPath, '--json'],
+          Interval: 15000000000,
+          Timeout: 10000000000,
+          StartPeriod: 5000000000,
+          Retries: 3
+        },
         ExposedPorts: Object.fromEntries(Object.keys(ports).map((p) => [p, {}])),
         HostConfig: {
           RestartPolicy: { Name: 'unless-stopped' },
@@ -881,19 +925,34 @@ export function startCantusInstall() {
       const published = { [`${port}/udp`]: [{ HostPort: String(port) }], [`${port}/tcp`]: [{ HostPort: String(port) }] };
 
       const relay = await docker('POST', `/containers/create?name=${CANTUS_CONTAINERS.relay}`, {
-        body: make(CANTUS_CONTAINERS.relay, ['relay', '--config', '/config/relay.json'], published, CANTUS_ALIAS)
+        body: make(
+          CANTUS_CONTAINERS.relay,
+          ['relay', '--config', '/config/relay.json'],
+          published,
+          CANTUS_ALIAS,
+          '/config/relay.json'
+        )
       });
       await docker('POST', `/containers/${relay.json.Id}/start`);
+      const relayUp = await waitForHealthy(CANTUS_CONTAINERS.relay);
+      if (!relayUp.ok) throw new Error(`The Cantus relay did not come up: ${relayUp.reason}.`);
 
       // A node needs the relay's network to dial it; without one it would dial
       // loopback and find nothing, so it is only started when there is a network.
       if (network) {
         const node = await docker('POST', `/containers/create?name=${CANTUS_CONTAINERS.node}`, {
-          body: make(CANTUS_CONTAINERS.node, ['node', '--config', '/config/node.json'], {}, null)
+          body: make(
+            CANTUS_CONTAINERS.node,
+            ['node', '--config', '/config/node.json'],
+            {},
+            null,
+            '/config/node.json'
+          )
         });
         await docker('POST', `/containers/${node.json.Id}/start`);
+        const nodeUp = await waitForHealthy(CANTUS_CONTAINERS.node);
+        if (!nodeUp.ok) throw new Error(`The Cantus node did not come up: ${nodeUp.reason}.`);
       }
-      await sleep(1500);
 
       const states = await cantusContainers();
       const down = states.filter((c) => !c.running && c.status !== 'missing');
@@ -914,7 +973,9 @@ export function startCantusInstall() {
       installState = {
         phase: 'error',
         message: installState.message,
-        error: err.message,
+        error: `${err.message}${asteriskStopped
+          ? ' Asterisk was stopped before this attempt, so no engine is running now: fix the cause, then start one from this page.'
+          : ''}`,
         startedAt: installState.startedAt,
         finishedAt: new Date().toISOString()
       };

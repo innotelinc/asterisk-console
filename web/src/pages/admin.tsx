@@ -367,7 +367,8 @@ export function SystemPage({ meta }: { meta: Meta }) {
         <div className="card">
           <div className="card-head"><div className="grow"><h3>Asterisk integration</h3><p>Manager interface and generated config</p></div></div>
           <div className="card-body col">
-            <Row label="AMI status" value={data.ami?.connected ? <Badge tone="ok">Connected</Badge> : <Badge tone="warn">Not connected</Badge>} />
+            <Row label="Voice engine" value={data.engine === 'cantus' ? <Badge tone="warn">Cantus</Badge> : <Badge tone="ok">Asterisk</Badge>} />
+            <Row label={data.engine === 'cantus' ? 'AMI status (not used)' : 'AMI status'} value={data.ami?.connected ? <Badge tone="ok">Connected</Badge> : <Badge tone="warn">Not connected</Badge>} />
             <Row label="Last poll" value={data.ami?.lastPoll ? timeAgo(data.ami.lastPoll) : '—'} />
             {data.ami?.lastError && <Row label="Last error" value={<span className="mono tiny" style={{ color: 'var(--danger)' }}>{data.ami.lastError}</span>} />}
             <Row label="Config directory" value={<span className="mono tiny">{meta.app.asteriskConfigDir}</span>} />

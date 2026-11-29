@@ -27,8 +27,12 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
   const [applying, setApplying] = useState(false);
   const [confirmApply, setConfirmApply] = useState(false);
   const { push } = useToast();
+  // Nothing on this page exists under Cantus: no files to compile, no dialplan
+  // to test. Asking the server would only earn a 409, so it is not asked.
+  const cantus = meta.app.engine?.kind === 'cantus';
 
   const load = async () => {
+    if (cantus) { setLoading(false); return; }
     setLoading(true);
     try {
       const res = await api.config();
@@ -44,6 +48,28 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
   useEffect(() => { load(); }, []);
 
   const file = useMemo(() => config?.files.find((f: any) => f.name === selected), [config, selected]);
+
+  if (cantus) {
+    return (
+      <>
+        <div className="page-head">
+          <div className="grow">
+            <h1>Config &amp; dialplan</h1>
+            <p>Cantus is the running engine, so there is no Asterisk configuration to generate.</p>
+          </div>
+        </div>
+        <div className="alert info">
+          <Icon name="Info" size={15} />
+          <div>
+            The extension, route and IVR records are still stored, but nothing compiles them: Cantus keeps its own
+            routes and has no AMI, so applying files and testing a dialplan would write to a PBX that is not
+            answering. Switch the engine back to Asterisk in <a href="#/setup">Setup</a> to generate, apply and
+            test these files again.
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

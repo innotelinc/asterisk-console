@@ -219,8 +219,10 @@ export default function App() {
                 {liveConnected ? 'Live telemetry connected' : 'Reconnecting…'}
               </div>
               <div className="live">
-                <span className={`dot ${meta?.app.amiConfigured ? 'ok' : 'warn'}`} />
-                {meta?.app.amiConfigured ? 'Asterisk AMI configured' : 'AMI not configured'}
+                <span className={`dot ${meta?.app.engine?.kind === 'cantus' ? 'warn' : meta?.app.amiConfigured ? 'ok' : 'warn'}`} />
+                {meta?.app.engine?.kind === 'cantus'
+                  ? 'Running Cantus · AMI not used'
+                  : meta?.app.amiConfigured ? 'Asterisk AMI configured' : 'AMI not configured'}
               </div>
             </div>
           </aside>

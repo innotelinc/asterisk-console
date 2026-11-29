@@ -81,7 +81,8 @@ function EngineInstaller({ onInstalled }: { onInstalled: (values: { host: string
       const next = await api.engineState();
       setEngine(next);
       if (next.kind) setKind(next.kind);
-      if (next.install.phase === 'done' && next.settings.ami_host) {
+      // Only an Asterisk install has an AMI host to hand back to the wizard.
+      if (next.install.phase === 'done' && next.kind === 'asterisk' && next.settings.ami_host) {
         onInstalled({ host: next.settings.ami_host, port: next.settings.ami_port || '5038', user: next.settings.ami_user });
       }
     } catch (err: any) {

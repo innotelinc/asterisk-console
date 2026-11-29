@@ -9,6 +9,8 @@ import { AudioField, NewRecordingButton, ReplaceRecordingButton } from '../lib/a
 import { IvrMenuField } from '../lib/ivr-menu';
 
 export default function EntityPage({ name, meta, session }: { name: string; meta: Meta; session: Session }) {
+  // Records still save under Cantus; what changes is that nothing compiles them.
+  const cantus = meta.app.engine?.kind === 'cantus';
   const entity: Entity | undefined = meta.entities[name];
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -158,7 +160,11 @@ export default function EntityPage({ name, meta, session }: { name: string; meta
           <h1>{entity.plural}</h1>
           <p>
             {total} {total === 1 ? 'record' : 'records'}
-            {entity.configFile ? ` · compiled into ${entity.configFile}` : ''}
+            {entity.configFile
+              ? (cantus
+                ? ` · stored for ${entity.configFile}, not compiled while Cantus runs`
+                : ` · compiled into ${entity.configFile}`)
+              : ''}
           </p>
         </div>
         <div className="page-actions">
