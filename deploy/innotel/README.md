@@ -190,8 +190,12 @@ image      jbtpvwsy7yiq4cawc4aoqf7n:08a2322a9afdfbdc4233337e41df5c956db6b73e
 ```
 
 Emptying `customDockerRunOptions` leaves the `not supported and were not applied:
--v, --group-add` warning nothing to report: it came only from that field. No
-deploy has been run since that edit, so the first one after it is the proof.
+-v, --group-add` warning nothing to report: it came only from that field, and the
+deploy after that edit — `gq9fe2mryan2uadlnx5bhz7u`, commit `71067f7`, 21s —
+carried no such line. Its log goes from `Building new image.` straight to the
+`-----` separator, a search of the stored log for `group-add` finds nothing, and
+the single hit for `custom Docker options` is this commit message in the hidden
+git line rather than a warning.
 
 Coolify's deployment page keeps its log only while the deploy is live — a
 finished one shows no log in the DOM. The whole log, debug lines included, is in
