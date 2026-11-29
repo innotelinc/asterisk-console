@@ -649,10 +649,19 @@ app.post('/api/setup/ami-test', requireRole('admin'), async (req, res) => {
 // ---------------------------------------------------------------------------
 // Fax: the receiver posts here, the inbox records the fax, delivery follows.
 // ---------------------------------------------------------------------------
-app.post('/api/fax/inbound', async (req, res, next) => {
+// The generated fax-post.sh sends the pages as the request body rather than
+// base64 in JSON: a four-page TIFF overruns the JSON cap and has to be escaped.
+const faxBytes = express.raw({
+  type: ['application/octet-stream', 'image/tiff', 'image/tif', 'application/pdf'],
+  limit: '12mb'
+});
+
+app.post('/api/fax/inbound', faxBytes, async (req, res, next) => {
   try {
+    const binary = Buffer.isBuffer(req.body);
+    const fields = binary ? req.query : req.body || {};
     const expected = String(getSetting('fax_inbound_token', '') || '');
-    const presented = String(req.headers['x-fax-token'] || req.body?.token || '');
+    const presented = String(req.headers['x-fax-token'] || (binary ? '' : req.body?.token) || '');
     const bySession = Boolean(req.session && hasRole(req.session, 'operator'));
     if (!bySession) {
       if (!expected) {
@@ -660,13 +669,12 @@ app.post('/api/fax/inbound', async (req, res, next) => {
       }
       if (presented !== expected) return res.status(401).json({ error: 'Bad fax inbound token' });
     }
-    const body = req.body || {};
     const fax = recordInboundFax({
-      number: body.number || body.did,
-      from: body.from || body.from_number,
-      pages: body.pages,
-      subject: body.subject,
-      document: body.document
+      number: fields.number || fields.did,
+      from: fields.from || fields.from_number,
+      pages: fields.pages,
+      subject: fields.subject,
+      document: binary ? req.body.toString('base64') : fields.document
     });
     // The row is written first, so a destination that is down costs a delivery,
     // not the fax itself.

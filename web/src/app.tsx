@@ -9,6 +9,7 @@ import EntityPage from './pages/entities';
 import { CdrPage, CallsPage } from './pages/cdr';
 import ToolsPage from './pages/tools';
 import { SettingsPage, TokensPage, AuditPage, SystemPage, ModulesPage } from './pages/admin';
+import EnginesPage from './pages/engines';
 
 /* ------------------------------------------------------------------ routes */
 type Route = { page: string; entity?: string };
@@ -28,6 +29,8 @@ const PAGE_META: Record<string, string> = {
   settings: 'Advanced Settings',
   audit: 'Audit Log',
   system: 'System Status',
+  asterisk: 'Asterisk status',
+  cantus: 'Cantus status',
   tokens: 'API Tokens',
   modules: 'Module Registry',
   setup: 'Setup Wizard'
@@ -185,6 +188,8 @@ export default function App() {
       case 'tokens': return <TokensPage meta={meta!} session={session} />;
       case 'audit': return <AuditPage />;
       case 'system': return <SystemPage meta={meta!} />;
+      case 'asterisk':
+      case 'cantus': return <EnginesPage meta={meta!} focus={route.page as 'asterisk' | 'cantus'} />;
       case 'modules': return <ModulesPage meta={meta!} navigate={navigate} />;
       default: return <DashboardPage meta={meta!} navigate={navigate} />;
     }

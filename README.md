@@ -224,9 +224,28 @@ Fax used to be a separate service (Telno Faxline, its own app on `:4321` with it
 and nothing in the platform linked to it — which is why a fax went to nothing. It lives here now:
 Asterisk is where T.38 actually terminates, and this console already owns the DIDs.
 
-- **DIDs → Takes fax**, with **Fax delivery** (Webhook or Email) and a **Fax destination**.
-  A number that takes fax but names no destination still records the fax, and reports it as
-  undelivered with the reason.
+**The Asterisk side is generated, not hand-written.** A DID with **Takes fax** turned on gets its
+own context in `extensions.conf`, and `from-trunk` sends that exact number to it before any route
+pattern can claim it:
+
+```asterisk
+[fax-14155550100]
+exten => s,1,NoOp(Inbound fax on 14155550100)
+ same => n,Answer()
+ same => n,Set(FAXOPT(ecm)=yes)
+ same => n,ReceiveFAX(/var/spool/asterisk/fax/${UNIQUEID}.tif,c)
+ same => n,System(/etc/asterisk/fax-post.sh 14155550100 "${FAXSTATUS}" ... )
+ same => n,Hangup()
+```
+
+`res_fax` receives the pages; the `c` option makes it a T.38 gateway call when the carrier offers
+T.38. `fax-post.sh` is generated beside the dialplan and posts the finished TIFF as the request
+body to `/api/fax/inbound`, with the token read from `/etc/asterisk/fax-token` so it never appears
+in `dialplan show` or an AMI trace. Mount `/var/spool/asterisk/fax` into the console container (or
+point `FAX_CONSOLE_URL` at it) if the two run separately.
+
+- **DIDs → Takes fax** and **Fax destination**: one webhook URL per number. A number that takes fax
+  but names no destination still records the fax, and reports it as undelivered with the reason.
 - **Fax → Fax inbox** is the system of record. The row is written *before* delivery is attempted, so
   a webhook that is down or a relay that is misconfigured costs a delivery, never the fax.
 - **Deliver again** retries a failed row once the destination or relay is fixed.
@@ -239,14 +258,16 @@ curl -X POST http://127.0.0.1:8080/api/fax/inbound \
   -d '{"number":"+14155550100","from":"+14155550199","pages":2,"document":"<base64 tiff>"}'
 ```
 
-It answers `201` with the stored row and the delivery result. Until `fax_inbound_token` is set in
-**Settings → Fax** the endpoint answers `401` to everyone; a signed-in operator may also post by
-session. Requests are limited by the app's 2 MB JSON cap, so send one page per request for long
-faxes.
+It answers `201` with the stored row and the delivery result, and accepts either JSON with the
+pages base64 in `document` or the pages themselves as the body (`content-type:
+application/octet-stream`, up to 12 MB) — the second is what the generated script uses, so a
+four-page TIFF is not escaped through JSON. Until `fax_inbound_token` is set in **Settings → Fax**
+the endpoint answers `401` to everyone; a signed-in operator may also post by session.
 
 Webhook deliveries carry `x-fax-event: fax.received` and, when `fax_webhook_secret` is set,
-`x-fax-signature: sha256=…`. Email deliveries use `fax_smtp_*`: implicit TLS for port 465
-(`fax_smtp_secure`), or plain SMTP to a local relay on 25. STARTTLS on 587 is not attempted.
+`x-fax-signature: sha256=…`. That is the only transport: a hand-rolled SMTP client was removed
+rather than shipped untested against real relays. A destination that wants the fax by email can
+subscribe a webhook to a mail service.
 
 ### 4. Plug and play
 
@@ -393,5 +414,6 @@ the `cdr_manager` records Asterisk emits at hangup. The UI was not clicked throu
   finalizes twice is stored once with its final duration.
 - FreePBX `.conf` imports, commercial modules (endpoint manager, fax pro, etc.) and PHP hook
   modules are out of scope by design.
-- Outbound fax is not part of this build. Receiving, per-number routing, the inbox and delivery are;
-  Faxline's composer and PDF document engine were not ported.
+- Outbound fax is not part of this build. Receiving, per-number routing, the inbox and webhook
+  delivery are; Faxline's composer and PDF document engine were not ported.
+- Email delivery for received faxes is not implemented: there is no SMTP client in this build.

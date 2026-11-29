@@ -60,6 +60,14 @@ export const NAV_GROUPS = [
     ]
   },
   {
+    id: 'engines',
+    label: 'Switch',
+    items: [
+      { key: 'asterisk', label: 'Asterisk status', icon: 'Asterisk' },
+      { key: 'cantus', label: 'Cantus status', icon: 'Activity' }
+    ]
+  },
+  {
     id: 'reports',
     label: 'Reports',
     items: [
@@ -189,8 +197,7 @@ export const ENTITIES = {
       { key: 'country', label: 'Country', type: 'text', default: 'US' },
       { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true },
       { key: 'fax_enabled', label: 'Takes fax', type: 'toggle', default: false, list: true, help: 'Asterisk terminates T.38 on this number and the fax lands in the inbox.' },
-      { key: 'fax_destination_kind', label: 'Fax delivery', type: 'select', options: [['webhook', 'Webhook'], ['email', 'Email']], default: 'webhook', list: true },
-      { key: 'fax_destination', label: 'Fax destination', type: 'text', list: true, help: 'A URL to POST the fax to, or an address to email it to. Empty means the inbox keeps it and reports it undelivered.' }
+      { key: 'fax_destination', label: 'Fax destination', type: 'text', list: true, help: 'A URL that receives the fax as JSON. Empty means the inbox keeps it and reports it undelivered.' }
     ]
   },
 
@@ -665,13 +672,7 @@ export const SETTINGS_GROUPS = [
     group: 'Fax',
     items: [
       { key: 'fax_inbound_token', label: 'Inbound token', type: 'password', default: '', help: 'What the fax receiver presents as x-fax-token on POST /api/fax/inbound. Required: without it the endpoint refuses every request.' },
-      { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' },
-      { key: 'fax_smtp_host', label: 'SMTP host', type: 'text', default: '', help: 'Needed only for DIDs whose fax delivery is Email.' },
-      { key: 'fax_smtp_port', label: 'SMTP port', type: 'number', default: 25 },
-      { key: 'fax_smtp_secure', label: 'SMTP over TLS', type: 'toggle', default: false, help: 'Implicit TLS, as port 465 speaks. Leave off for a local relay on port 25; STARTTLS on 587 is not attempted.' },
-      { key: 'fax_smtp_user', label: 'SMTP user', type: 'text', default: '' },
-      { key: 'fax_smtp_pass', label: 'SMTP password', type: 'password', default: '' },
-      { key: 'fax_smtp_from', label: 'Fax sender address', type: 'text', default: '' }
+      { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' }
     ]
   },
   {

@@ -7,12 +7,10 @@
  * attempted, so a webhook that is down or an SMTP relay that is misconfigured
  * costs a delivery, never the fax.
  *
- * Where a fax goes is a property of the number it arrived on: each DID can name
- * a webhook or an email address, and a number that names neither is recorded and
- * reported as undelivered rather than silently dropped.
+ * Where a fax goes is a property of the number it arrived on: each DID names a
+ * webhook, and a number that names none is recorded and reported as undelivered
+ * rather than silently dropped.
  */
-import net from 'node:net';
-import tls from 'node:tls';
 import { createHmac } from 'node:crypto';
 import { getDb } from './db.js';
 import { getSetting } from './db.js';
@@ -78,112 +76,6 @@ async function sendWebhook(url, fax, secret) {
 }
 
 /**
- * Minimal SMTP: connect, EHLO, AUTH when credentials exist, one message, QUIT.
- *
- * Written against node:net rather than adding a mail library, since the whole
- * requirement is one message with one attachment. Two transports are supported:
- * implicit TLS (`fax_smtp_secure`, which is what port 465 speaks) and plain SMTP
- * to a relay that accepts it (a local postfix, typically on 25). STARTTLS on 587
- * is deliberately not attempted rather than half-negotiated — point this at 465
- * or at a local relay instead.
- */
-function smtpSend({ host, port, secure, user, pass, from, to, subject, body, attachmentName, attachment }) {
-  return new Promise((resolve, reject) => {
-    const socket = secure
-      ? tls.connect({ host, port, servername: host })
-      : net.connect({ host, port });
-    let buffer = '';
-    const waiters = [];
-
-    const receive = () => new Promise((res, rej) => waiters.push({ res, rej, lines: [] }));
-    const finish = (err) => {
-      try { socket.write('QUIT\r\n'); } catch {}
-      socket.destroy();
-      if (err) reject(err); else resolve();
-    };
-
-    socket.setTimeout(20000, () => finish(new Error('The mail server did not answer in time')));
-    socket.on('error', finish);
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      let index;
-      while ((index = buffer.indexOf('\r\n')) >= 0) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 2);
-        const waiter = waiters[0];
-        if (!waiter) continue;
-        waiter.lines.push(line);
-        // "250-" continues, "250 " ends the reply.
-        if (line.length > 3 && line[3] === '-') continue;
-        waiters.shift();
-        waiter.res({ code: Number(line.slice(0, 3)), lines: waiter.lines });
-      }
-    });
-
-    const message = [
-      `From: ${from}`,
-      `To: ${to}`,
-      `Subject: ${subject}`,
-      'MIME-Version: 1.0',
-      `Content-Type: multipart/mixed; boundary="fax-boundary"`,
-      '',
-      '--fax-boundary',
-      'Content-Type: text/plain; charset=utf-8',
-      '',
-      'A fax arrived and is attached. The inbox copy is in the console.',
-      ''
-    ];
-    if (attachment) {
-      message.push(
-        '--fax-boundary',
-        `Content-Type: application/octet-stream; name="${attachmentName}"`,
-        'Content-Transfer-Encoding: base64',
-        `Content-Disposition: attachment; filename="${attachmentName}"`,
-        '',
-        attachment.replace(/(.{76})/g, '$1\r\n'),
-        ''
-      );
-    }
-    message.push('--fax-boundary--');
-
-    const write = (line) => socket.write(`${line}\r\n`);
-    const expect = async (codes, what) => {
-      const reply = await receive();
-      if (!codes.includes(reply.code)) {
-        const last = reply.lines[reply.lines.length - 1] || '';
-        throw new Error(`The mail server refused ${what} (${last.trim()})`);
-      }
-      return reply;
-    };
-
-    (async () => {
-      await expect([220], 'the connection');
-      write('EHLO asterisk-console');
-      await expect([250], 'EHLO');
-      if (user) {
-        write('AUTH LOGIN');
-        await expect([334], 'AUTH LOGIN');
-        write(Buffer.from(user).toString('base64'));
-        await expect([334], 'the username');
-        write(Buffer.from(pass || '').toString('base64'));
-        await expect([235], 'the password');
-      }
-      write(`MAIL FROM:<${from}>`);
-      await expect([250], 'MAIL FROM');
-      write(`RCPT TO:<${to}>`);
-      await expect([250, 251], 'RCPT TO');
-      write('DATA');
-      await expect([354], 'DATA');
-      // Dot-stuffing: a line beginning with '.' would end the message early.
-      const payload = message.join('\r\n').replace(/^\./gm, '..');
-      socket.write(`${payload}\r\n.\r\n`);
-      await expect([250], 'the message');
-      finish();
-    })().catch(finish);
-  });
-}
-
-/**
  * Deliver a stored fax to its DID's destination.
  *
  * The destination decides the transport; a DID with fax enabled but no
@@ -200,27 +92,13 @@ export async function deliverFax(faxId) {
   const target = String(did.fax_destination || '').trim();
   if (!target) return settle(fax.id, 'failed', 'That DID has no fax destination');
 
-  const kind = did.fax_destination_kind === 'email' ? 'email' : 'webhook';
+  // One transport, deliberately: a maintained mail library is a dependency this
+  // console does not otherwise need, and a hand-written SMTP dialog is protocol
+  // code shipped untested against real relays. Anything that wants the fax by
+  // email can subscribe a webhook to a mail service and get a tested path.
   try {
-    if (kind === 'webhook') {
-      await sendWebhook(target, fax, getSetting('fax_webhook_secret', ''));
-      return settle(fax.id, 'delivered', 'Posted to the webhook', target);
-    }
-    const host = getSetting('fax_smtp_host', '');
-    if (!host) return settle(fax.id, 'failed', 'Email delivery needs fax_smtp_host to be set', target);
-    await smtpSend({
-      host,
-      port: Number(getSetting('fax_smtp_port', '25')) || 25,
-      secure: getSetting('fax_smtp_secure', '') === '1',
-      user: getSetting('fax_smtp_user', ''),
-      pass: getSetting('fax_smtp_pass', ''),
-      from: getSetting('fax_smtp_from', '') || 'fax@localhost',
-      to: target,
-      subject: `Fax from ${fax.from_number || 'unknown'} (${fax.pages} page${Number(fax.pages) === 1 ? '' : 's'})`,
-      attachmentName: `fax-${fax.id}.tif`,
-      attachment: fax.document || ''
-    });
-    return settle(fax.id, 'delivered', 'Emailed to the destination', target);
+    await sendWebhook(target, fax, getSetting('fax_webhook_secret', ''));
+    return settle(fax.id, 'delivered', 'Posted to the webhook', target);
   } catch (err) {
     return settle(fax.id, 'failed', err.message, target);
   }
