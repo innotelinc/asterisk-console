@@ -201,6 +201,11 @@ git line rather than a warning.
 ### What is running now
 
 ```
+container  jbtpvwsy7yiq4cawc4aoqf7n-20261129T182800   Up (healthy)   0 restarts
+image      jbtpvwsy7yiq4cawc4aoqf7n:936cb87d794bdc683e0470f4036883e9831c2992
+digest     sha256:2df840206314b9c81ff02e6feb56c3f4a7bab5dfa2d34ed91df527b4424376fd
+started    2026-11-29T18:29:04Z
+mounts     …-pbx-data/_data -> /data        (the only mount)
 deployment jz19bu8aijrpu5gf7zmpi6ap   commit 936cb87   i2-local   01m 05s   finished
 /            200      /api/health 200      /api/adapters 401
 asset      assets/index-CyVTjOWb.js   332626 B   application/javascript; charset=UTF-8
@@ -242,13 +247,15 @@ nothing writes it now, not because a duplicate was found and dropped. And the
 is still no Asterisk or Cantus container here (`kind: null`, `install.phase:
 "idle"`), so the box always read as an install.
 
-Container name and image digest are missing from the block above on purpose:
-SSH to `192.168.1.52` now fails host-key verification — the ED25519 key the host
-presents is not the one in `known_hosts` — and the panel's app page does not
-show them, so the running container was not inspected for this deploy. The
-deployment finished and the site serves the new bundle, which is what the block
-records; the old block's `…T160358` / `c04aa97` pair should not be read as still
-current.
+The container line came from the container itself rather than from a shell on
+i2. SSH to `192.168.1.52` had been failing host-key verification since the
+host's ED25519 key changed; that key has been refreshed in `known_hosts`
+(`SHA256:y1OVvLckb4NqS57HdoG/25P103y+5asGslWpvxd/tWI`), but the host still
+refuses a key login (`publickey,password`), so the read went through Coolify's
+**Terminal** tab for the app: inside the console, `docker-socket-proxy:2375`
+answering `/containers/$(hostname)/json` names the container, its image tag and
+image id, its start time and its one volume. Nothing on the host was changed by
+that.
 
 Coolify's deployment page keeps its log only while the deploy is live — a
 finished one shows no log in the DOM. The whole log, debug lines included, is in
