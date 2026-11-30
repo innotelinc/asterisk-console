@@ -20,9 +20,21 @@ RUN npm install --no-audit --no-fund
 # fail the build itself. A failing test stops this stage, no image is produced and
 # the previous container keeps serving. The test stage is discarded, so neither
 # test/ nor the dev dependencies end up in the runtime image.
+#
+# The suite runs with an empty environment, not the build's. Coolify passes the
+# application's variables into the build, so a deployment setting is visible to
+# `npm test` here and can change a test's outcome: TRUST_PROXY=1 from the live app
+# once turned the startup line the lockout test asserts into "1 hop" and failed a
+# build the code itself did not break. The same would happen to any future
+# build-time variable.
+# `env -i` with a fixed PATH keeps the toolchain (node and npm live in
+# /usr/local/bin) and nothing else, so the tests see the defaults they assert
+# rather than whatever this deployment happens to set.
 COPY server ./server
 COPY test ./test
-RUN npm test
+RUN env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/root TMPDIR=/tmp \
+    npm test
 
 COPY web ./web
 RUN npm run build
