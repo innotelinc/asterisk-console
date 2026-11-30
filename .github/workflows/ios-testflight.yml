@@ -186,6 +186,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           SIGNING_STYLE: ${{ steps.signing.outputs.style }}
+          # Lowest iOS this build will install on. It cannot be higher than the
+          # SDK on the runner: xcodebuild refuses a target newer than its own
+          # SDK ("range of supported deployment target versions is 12.0 to
+          # 26.x"), so 27 belongs here only once the runner carries Xcode 27.
+          IOS_MIN_VERSION: ${{ vars.IOS_MIN_VERSION || '26.0' }}
         run: |
           if [ -z "$APPLE_TEAM_ID" ]; then echo "APPLE_TEAM_ID secret is missing"; exit 1; fi
           if [ -d ios/App/App.xcworkspace ]; then
@@ -221,6 +226,7 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            IPHONEOS_DEPLOYMENT_TARGET="$IOS_MIN_VERSION" \
             "${SIGNING_ARGS[@]}" \
             archive
 
