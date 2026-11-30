@@ -415,16 +415,25 @@ What the run does, in order: `npm ci` and `npm run build` for `web/dist`; copy
 `npx cap add ios` and `npx cap sync ios`; set the version, the microphone prompt
 string (*Recordings → Record voice input* needs it in `WKWebView`) and
 `ITSAppUsesNonExemptEncryption=false` in `Info.plist`; `pod install` only if the
-Capacitor version generated a Podfile; archive and export with the Apple
-Distribution identity imported from secrets; check the archive's bundle id, both
+Capacitor version generated a Podfile; archive and export, signed with the
+certificate imported from secrets when the repository has one and with an
+identity the export creates otherwise; check the archive's bundle id, both
 version fields and the baked origin; `xcrun altool --upload-app`; keep the
 `.xcarchive` and `.ipa` as a workflow artifact.
 
-The archive step turns off automatic certificate creation by importing the
-existing identity: a fresh runner has no private key for an existing certificate,
-so letting Xcode create one per run fills the account's ten-certificate cap and
-the next build is refused with *Choose a certificate to revoke*. That is why
-`IOS_DIST_P12` exists rather than only an App Store Connect key.
+Signing takes one of two paths, and the run states which one in the log, in a
+notice and in the job summary. With `IOS_DIST_P12` and `IOS_DIST_P12_PASSWORD`
+set it imports that certificate and signs the archive for distribution
+(`signing path: imported`); without them the archive is built unsigned and the
+export creates the identity from the App Store Connect key
+(`signing path: automatic`), which is how `scif` and `telno` build. That is the
+same conditional signing those two repositories use, so a run needs no workflow
+edit either way.
+
+A fresh runner has no private key for an existing certificate, so letting Xcode
+create one per run fills the account's ten-certificate cap and the next build is
+refused with *Choose a certificate to revoke*. The imported path is what avoids
+that — that is why it exists — but it is no longer required to get a build.
 
 ### Secrets, and the one thing outside this repository
 
@@ -438,14 +447,36 @@ returns a secret's value, so they have to be entered again here):
 | `ASC_KEY_ID` | App Store Connect API key id |
 | `ASC_ISSUER_ID` | App Store Connect issuer id |
 | `ASC_PRIVATE_KEY` | contents of `AuthKey_<KEY_ID>.p8` |
-| `IOS_DIST_P12` | the Apple Distribution `.p12`, base64-encoded |
-| `IOS_DIST_P12_PASSWORD` | that `.p12`'s password |
+| `IOS_DIST_P12` *(optional)* | the Apple Distribution `.p12`, base64-encoded |
+| `IOS_DIST_P12_PASSWORD` *(optional)* | that `.p12`'s password |
+
+Only the first four are required. Without the two certificate secrets the
+pipeline still builds, exports and uploads, and reports
+`signing path: automatic`.
 
 And once, in App Store Connect: **My Apps → + → New App**, platform iOS, bundle
 id `us.innotel.console`. The uploader does not create app records, and without
 one `altool` rejects the upload with *app record not found* however good the
 archive is. Changing the bundle id means changing `appId` in
 `deploy/ios/capacitor.config.json` **and** creating a matching app record.
+
+### `us.innotel.scif` belongs to telno
+
+`innotelinc/telno` owns `us.innotel.scif` for **SCIF Mobile**: its `native/`
+shell and `.github/workflows/ios.yml` are what ship to that app record, and that
+is the only pipeline that has actually built it (run 46341176704, 2026-11-30,
+`signing path: automatic`, `APP_BUNDLE_ID` defaulting to `us.innotel.scif`).
+
+`innotelinc/scif` builds the same bundle id by default — `IOS_BUNDLE_ID` in its
+`testflight.yml` falls back to `us.innotel.scif` — so an upload from there would
+land on telno's app record and replace the build under the same version, two
+different apps alternating under one TestFlight listing. That repository is
+still gated off (its `VITE_API_BASE_URL` variable is the `example.com`
+placeholder, so every run is a six-second skip). If it is ever switched on, give
+it its own `IOS_BUNDLE_ID` and its own app record, and do not give it
+`us.innotel.scif`.
+
+The console is unaffected: `us.innotel.console` is this repository's alone.
 
 ### Changing the origin
 
@@ -461,8 +492,7 @@ page itself still renders (the failure telno's SCIF app hit, patch 0006).
 ### What the app is not
 
 The pipeline is written but **has not run**: this repository has no
-`APPLE_TEAM_ID`/`ASC_*` secrets and no app record yet, so no build has been
-produced or uploaded, and neither the archive nor the TestFlight listing has been
+`APPLE_TEAM_ID`/`ASC_*` secrets yet, so no build has been produced or uploaded, and neither the archive nor the TestFlight listing has been
 seen. It is also only a window onto a reachable console — no offline cache, no
 push notifications, no native dialler — and it ships Capacitor's placeholder app
 icon until an `AppIcon.appiconset` is added to the project.

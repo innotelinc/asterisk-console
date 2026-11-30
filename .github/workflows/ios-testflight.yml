@@ -9,8 +9,17 @@ name: iOS TestFlight
 #   ASC_KEY_ID             App Store Connect API key id
 #   ASC_ISSUER_ID          App Store Connect issuer id
 #   ASC_PRIVATE_KEY        contents of AuthKey_<KEY_ID>.p8 (raw text)
+#
+# Signing identity, optional:
 #   IOS_DIST_P12           the Apple Distribution .p12, base64-encoded
 #   IOS_DIST_P12_PASSWORD  the .p12 password
+#
+# With those two set the archive is signed here with that certificate and the
+# export re-signs with it. Without them the archive is unsigned and the export
+# creates the identity from the App Store Connect key, the way scif and telno
+# build. Both paths upload the same way, and the run says which one it took.
+# The key needs App Manager rights either way: the automatic path asks App Store
+# Connect for the certificate and profile the runner does not have.
 #
 # Outside this repository, once: an app record for us.innotel.console in App
 # Store Connect (My Apps → + → New App). Without it altool rejects the upload
@@ -62,19 +71,38 @@ jobs:
           printf '%s' "$ASC_PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
           chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
 
-      # A fresh runner has no private key for an existing certificate, so letting
-      # Xcode create one per run is what fills the account's certificate cap:
-      # ten builds and the next is refused with "Choose a certificate to revoke".
-      # The distribution identity is imported here instead, and both the archive
-      # and the export sign with it.
-      - name: Import the distribution certificate
+      # Two signing paths, chosen by the secrets this repository has. Imported
+      # signs the archive with the distribution certificate in IOS_DIST_P12, so
+      # the run never asks App Store Connect for a certificate; automatic keeps
+      # the unsigned archive and lets the export create the identity from the
+      # App Store Connect key. A fresh runner has no private key for an existing
+      # certificate, so letting Xcode create one per run is what fills the
+      # account's certificate cap: ten builds and the next is refused with
+      # "Choose a certificate to revoke" — the imported path is what avoids it.
+      # A green run looks the same either way, so the path is written to the log,
+      # a notice and the job summary.
+      - name: Decide how to sign this build
+        id: signing
         env:
           IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
           IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
         run: |
-          if [ -z "$IOS_DIST_P12" ] || [ -z "$IOS_DIST_P12_PASSWORD" ]; then
-            echo "IOS_DIST_P12 / IOS_DIST_P12_PASSWORD secrets are missing"; exit 1
+          if [ -n "$IOS_DIST_P12" ] && [ -n "$IOS_DIST_P12_PASSWORD" ]; then
+            echo "style=imported" >> "$GITHUB_OUTPUT"
+            line="Signing path: imported — the archive is signed with the Apple Distribution certificate in IOS_DIST_P12 and the export re-signs with it."
+          else
+            echo "style=automatic" >> "$GITHUB_OUTPUT"
+            line="Signing path: automatic — IOS_DIST_P12 is not set, so the archive is unsigned and the export creates the distribution identity from the App Store Connect key."
           fi
+          echo "::notice::$line"
+          echo "**$line**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Import the distribution certificate
+        if: ${{ steps.signing.outputs.style == 'imported' }}
+        env:
+          IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+        run: |
           KEYCHAIN="$RUNNER_TEMP/console-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(uuidgen)"
           printf '%s' "$IOS_DIST_P12" | base64 -D > "$RUNNER_TEMP/distribution.p12"
@@ -149,6 +177,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SIGNING_STYLE: ${{ steps.signing.outputs.style }}
         run: |
           if [ -z "$APPLE_TEAM_ID" ]; then echo "APPLE_TEAM_ID secret is missing"; exit 1; fi
           if [ -d ios/App/App.xcworkspace ]; then
@@ -157,6 +186,21 @@ jobs:
             CONTAINER="-project ios/App/App.xcodeproj"
           fi
           echo "building with $CONTAINER"
+          echo "signing path: $SIGNING_STYLE"
+          if [ "$SIGNING_STYLE" = "imported" ]; then
+            # The certificate is in the keychain this run imported, so the archive
+            # carries a distribution signature now and the export re-signs with
+            # the same identity.
+            SIGNING_ARGS=("CODE_SIGN_STYLE=Automatic" "CODE_SIGN_IDENTITY=Apple Distribution")
+          else
+            # Without a certificate secret the archive is deliberately unsigned:
+            # under automatic signing Xcode archives with the *development*
+            # identity, which needs a registered device this team does not have,
+            # and a hand-set distribution identity is refused there as a conflict.
+            # The export is where the App Store build is signed, with the App
+            # Store Connect key and -allowProvisioningUpdates (cloud signing).
+            SIGNING_ARGS=("CODE_SIGNING_ALLOWED=NO" "CODE_SIGNING_REQUIRED=NO" "CODE_SIGN_IDENTITY=")
+          fi
           xcodebuild \
             $CONTAINER \
             -scheme App \
@@ -169,8 +213,7 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
+            "${SIGNING_ARGS[@]}" \
             archive
 
       - name: Verify what was archived
@@ -198,7 +241,15 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SIGNING_STYLE: ${{ steps.signing.outputs.style }}
         run: |
+          # The pinned identity only makes sense when this run imported it. In the
+          # automatic path the certificate does not exist yet — pinning one would
+          # have the export look for an identity that is not there instead of
+          # letting cloud signing create it.
+          if [ "$SIGNING_STYLE" != "imported" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :signingCertificate" deploy/ios/ExportOptions.plist
+          fi
           sed -i '' "s/REPLACE_TEAM_ID/${APPLE_TEAM_ID}/" deploy/ios/ExportOptions.plist
           xcodebuild -exportArchive \
             -archivePath build/AsteriskConsole.xcarchive \

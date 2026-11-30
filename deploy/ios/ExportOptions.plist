@@ -11,7 +11,9 @@
 	<key>teamID</key>
 	<string>REPLACE_TEAM_ID</string>
 	<!-- The distribution identity is the certificate imported from
-	     IOS_DIST_P12, so automatic signing never mints a second one. -->
+	     IOS_DIST_P12, so automatic signing never mints a second one. The workflow
+	     deletes this key when the run has no certificate to import, because there
+	     the export has to create the identity instead. -->
 	<key>signingStyle</key>
 	<string>automatic</string>
 	<key>signingCertificate</key>
