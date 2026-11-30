@@ -392,12 +392,23 @@ switch state in the volume to lose or restore.
 
 ## Sending the console to TestFlight from GitHub
 
-`deploy/ios/` is a Capacitor shell, not a second interface. The app
-(`us.innotel.console`, shown as **Asterisk Console**) opens the console origin in
-a `WKWebView`, so every screen, sign-in and `/api` call is the deployment this
-README describes — a new console deploy reaches the app with no App Store build.
-`.github/workflows/ios-testflight.yml` builds that shell on a `macos-26` runner
-and uploads the `.ipa` to TestFlight, the same shape as sage's pipeline.
+`deploy/ios/` ships the console itself. The web build is compiled into the app
+(`web/dist` becomes `App.app/public`) and the app (`us.innotel.console`, shown as
+**Asterisk Console**) calls the deployment's API at the origin baked in at build
+time. There is no `server.url`, so it is an app with its own screens rather than
+a `WKWebView` pointed at a website, which is what App Review rejects under 4.2.
+`.github/workflows/ios-testflight.yml` builds and uploads it on a `macos-26`
+runner.
+
+The app's own origin is `capacitor://localhost`, so the deployed console has to
+name that origin in `APP_ORIGINS` — it answers credentialed CORS for those
+origins and nothing else — and its session cookie comes back
+`SameSite=None; Secure` with the CSRF token in the login and session bodies,
+because a page cannot read another origin's cookies. Without
+`APP_ORIGINS=capacitor://localhost` on the console instance, every call in the
+app fails with *Origin not allowed*. The web app on the console origin itself is
+unaffected: no `APP_ORIGINS`, plain `SameSite=Lax`, same double-submit CSRF as
+before.
 
 **Starting a build:** Actions → *iOS TestFlight* → *Run workflow*, or push a tag
 `ios-v*`. Two inputs:
@@ -412,13 +423,16 @@ and no two uploads collide under one version.
 
 What the run does, in order: `npm ci` and `npm run build` for `web/dist`; copy
 `deploy/ios/capacitor.config.json` to the repo root with `server_url` written in;
-`npx cap add ios` and `npx cap sync ios`; set the version, the microphone prompt
+copy `deploy/ios/capacitor.config.json` to the repo root and stop if it ever sets
+a `server.url` again; `npx cap add ios` and `npx cap sync ios`, which copies
+`web/dist` into the app; set the version, the microphone prompt
 string (*Recordings → Record voice input* needs it in `WKWebView`) and
 `ITSAppUsesNonExemptEncryption=false` in `Info.plist`; `pod install` only if the
 Capacitor version generated a Podfile; archive and export, signed with the
 certificate imported from secrets when the repository has one and with an
 identity the export creates otherwise; check the archive's bundle id, both
-version fields and the baked origin; `xcrun altool --upload-app`; keep the
+version fields, that the bundle carries no `server.url`, and that its JavaScript
+names the API origin; `xcrun altool --upload-app`; keep the
 `.xcarchive` and `.ipa` as a workflow artifact.
 
 Signing takes one of two paths, and the run states which one in the log, in a
@@ -477,11 +491,11 @@ The console is unaffected: `us.innotel.console` is this repository's alone.
 
 ### Changing the origin
 
-The origin is baked into the app at build time, not read from the web at launch,
-so an app built for one console does not follow that instance to a new URL — use
-the `server_url` input for a one-off, or edit the default in
-`deploy/ios/capacitor.config.json` and `ios-testflight.yml` for good. HTTPS only:
-`cleartext` is false and ATS refuses a self-signed or plain-http console.
+The API origin is compiled into the app's JavaScript at build time, so a new
+console deploy reaches the app but a console that moves does not — use the
+`server_url` input for a one-off, or change the default in `ios-testflight.yml`
+for good, and list the app's origin in that instance's `APP_ORIGINS`. HTTPS only:
+ATS refuses a self-signed or plain-http origin.
 `limitsNavigationsToAppBoundDomains` stays false on purpose — turned on without a
 matching `WKAppBoundDomains` entry, WebKit refuses every `/api` call while the
 page itself still renders (the failure telno's SCIF app hit, patch 0006).
@@ -490,6 +504,6 @@ page itself still renders (the failure telno's SCIF app hit, patch 0006).
 
 The pipeline is written but **has not run**: this repository has no
 `APPLE_TEAM_ID`/`ASC_*` secrets yet, so no build has been produced or uploaded, and neither the archive nor the TestFlight listing has been
-seen. It is also only a window onto a reachable console — no offline cache, no
-push notifications, no native dialler — and it ships Capacitor's placeholder app
+seen. It ships the console now, but still has no offline cache, no push
+notifications and no native dialler, and it carries Capacitor's placeholder app
 icon until an `AppIcon.appiconset` is added to the project.

@@ -159,6 +159,32 @@ function cookie(name: string): string {
   return match ? decodeURIComponent(match[1]) : '';
 }
 
+/**
+ * Where the API lives. Empty means the origin that served the page, which is how
+ * the console is deployed. The iOS app bundles this build and runs from
+ * capacitor://localhost, so it is compiled with VITE_API_BASE_URL set to the
+ * console origin and every request below becomes absolute and credentialed.
+ */
+const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+/** Absolute URL for an API path; a path that is already absolute is left alone. */
+export function apiUrl(path: string) {
+  return /^[a-z]+:\/\//i.test(path) ? path : `${API_BASE}${path}`;
+}
+
+/**
+ * The CSRF token. The web app reads it from ac_csrf, the same double-submit
+ * cookie as before; the bundled app cannot read a cookie belonging to another
+ * origin, so the server hands the token back in the login and session bodies.
+ */
+let csrfToken = '';
+function rememberCsrf(value?: string) {
+  if (value) csrfToken = String(value);
+}
+function csrfHeader() {
+  return csrfToken || cookie('ac_csrf');
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -171,14 +197,14 @@ async function request<T = any>(path: string, options: { method?: string; body?:
   const method = options.method || 'GET';
   const headers: Record<string, string> = {};
   if (method !== 'GET' && method !== 'HEAD') {
-    headers['x-csrf'] = cookie('ac_csrf');
+    headers['x-csrf'] = csrfHeader();
     if (options.raw) headers['Content-Type'] = 'text/csv';
     else headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method,
     headers,
-    credentials: 'same-origin',
+    credentials: 'include',
     body: options.body === undefined ? undefined : options.raw ? options.body : JSON.stringify(options.body)
   });
   const text = await res.text();
@@ -189,6 +215,7 @@ async function request<T = any>(path: string, options: { method?: string; body?:
   if (!res.ok) {
     throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status);
   }
+  rememberCsrf(data && data.csrf);
   return data as T;
 }
 
@@ -245,10 +272,10 @@ export const api = {
   create: (entity: string, body: any) => request<{ row: any; token?: string }>(`/api/entities/${entity}`, { method: 'POST', body }),
   update: (entity: string, id: number, body: any) => request<{ row: any }>(`/api/entities/${entity}/${id}`, { method: 'PUT', body }),
   remove: (entity: string, id: number) => request<{ ok: boolean; reload?: MohReload }>(`/api/entities/${entity}/${id}`, { method: 'DELETE' }),
-  exportUrl: (entity: string) => `/api/entities/${entity}/export.csv`,
+  exportUrl: (entity: string) => apiUrl(`/api/entities/${entity}/export.csv`),
   importCsv: (entity: string, csv: string) => request<{ imported: number; errors: string[] }>(`/api/entities/${entity}/import`, { method: 'POST', body: csv, raw: true }),
   download: async (entity: string) => {
-    const res = await fetch(`/api/entities/${entity}/export.csv`, { credentials: 'same-origin' });
+    const res = await fetch(apiUrl(`/api/entities/${entity}/export.csv`), { credentials: 'include' });
     if (!res.ok) throw new ApiError('Export failed', res.status);
     return res.blob();
   },
@@ -276,15 +303,15 @@ export const api = {
     request<{ row: any; file: string; text: string }>('/api/ai/recordings', { method: 'POST', body }),
   // A recording built from audio the operator already has (upload or mic).
   uploadRecording: async (name: string, blob: Blob, filename?: string) => {
-    const res = await fetch('/api/recordings/audio', {
+    const res = await fetch(apiUrl('/api/recordings/audio'), {
       method: 'POST',
       headers: {
-        'x-csrf': cookie('ac_csrf'),
+        'x-csrf': csrfHeader(),
         'Content-Type': 'application/octet-stream',
         'x-name': encodeURIComponent(name),
         'x-filename': encodeURIComponent(filename || 'recording.wav')
       },
-      credentials: 'same-origin',
+      credentials: 'include',
       body: blob
     });
     const data = await res.json().catch(() => null);
@@ -293,14 +320,14 @@ export const api = {
   },
   // Replace one recording's audio in place, keeping every reference to it.
   replaceRecordingAudio: async (id: number, file: File | Blob, filename?: string) => {
-    const res = await fetch(`/api/entities/recordings/${id}/audio`, {
+    const res = await fetch(apiUrl(`/api/entities/recordings/${id}/audio`), {
       method: 'POST',
       headers: {
-        'x-csrf': cookie('ac_csrf'),
+        'x-csrf': csrfHeader(),
         'Content-Type': 'application/octet-stream',
         'x-filename': encodeURIComponent(filename || (file instanceof File ? file.name : 'recording.wav'))
       },
-      credentials: 'same-origin',
+      credentials: 'include',
       body: file
     });
     const data = await res.json().catch(() => null);
@@ -317,14 +344,14 @@ export const api = {
     request<{ row: any; file: string; tagline: string; seconds: number; directory: string; reload: MohReload }>('/api/ai/jingle', { method: 'POST', body }),
   // Upload own hold music; the server converts it to 8 kHz mono WAV.
   uploadMusicAudio: async (id: number, file: File) => {
-    const res = await fetch(`/api/entities/music/${id}/audio`, {
+    const res = await fetch(apiUrl(`/api/entities/music/${id}/audio`), {
       method: 'POST',
       headers: {
-        'x-csrf': cookie('ac_csrf'),
+        'x-csrf': csrfHeader(),
         'Content-Type': 'application/octet-stream',
         'x-filename': encodeURIComponent(file.name)
       },
-      credentials: 'same-origin',
+      credentials: 'include',
       body: file
     });
     const data = await res.json().catch(() => null);
@@ -334,10 +361,10 @@ export const api = {
   // Ask Asterisk to re-read the hold-music directories; says whether it did.
   reloadMusic: () => request<{ reload: MohReload }>('/api/moh/reload', { method: 'POST' }),
   transcribe: async (blob: Blob) => {
-    const res = await fetch('/api/ai/transcribe?format=wav', {
+    const res = await fetch(apiUrl('/api/ai/transcribe?format=wav'), {
       method: 'POST',
-      headers: { 'x-csrf': cookie('ac_csrf'), 'Content-Type': 'audio/wav' },
-      credentials: 'same-origin',
+      headers: { 'x-csrf': csrfHeader(), 'Content-Type': 'audio/wav' },
+      credentials: 'include',
       body: blob
     });
     const data = await res.json().catch(() => null);

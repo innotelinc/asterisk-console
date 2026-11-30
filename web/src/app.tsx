@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, type Meta, type Session } from './lib/api';
+import { api, apiUrl, ApiError, type Meta, type Session } from './lib/api';
 import { Icon, ToastProvider, useToast } from './lib/ui';
 import { LiveCtx, type Tick } from './lib/live';
 import LoginPage from './pages/login';
@@ -97,7 +97,8 @@ export default function App() {
     let source: EventSource | null = null;
     let retry: any;
     const connect = () => {
-      source = new EventSource('/api/events');
+      // Cross-origin in the bundled app, so the stream has to carry the cookie.
+      source = new EventSource(apiUrl('/api/events'), { withCredentials: true });
       source.addEventListener('hello', () => setLiveConnected(true));
       source.addEventListener('tick', (e) => {
         setLiveConnected(true);

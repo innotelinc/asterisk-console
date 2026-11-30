@@ -97,6 +97,30 @@ function bundleName() {
 
 const app = express();
 app.disable('x-powered-by');
+
+// Other origins allowed to call this API with the session cookie, comma
+// separated. The console normally serves the page and the API from one origin,
+// where this list stays empty; the iOS app bundles the web build and loads it
+// from capacitor://localhost, so that origin has to be named here or every call
+// is blocked by CORS. A named origin gets the cookie back (SameSite=None) and a
+// CSRF token in the response body, since it cannot read this origin's cookies.
+const APP_ORIGINS = String(process.env.APP_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (!origin || !APP_ORIGINS.includes(origin)) return next();
+  req.crossSite = origin;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-csrf, x-name, x-filename, authorization');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
 // Which hops may be believed when they report a client address. The login
 // throttle keys on that address, so this is what decides whether two clients
 // behind one proxy are two buckets or one shared bucket.
@@ -313,9 +337,9 @@ app.post('/api/auth/setup', (req, res) => {
     'INSERT INTO users (username, name, email, role, enabled, password_hash) VALUES (?, ?, ?, ?, 1, ?)'
   ).run(String(username), name || 'Administrator', email || null, 'admin', hashPassword(password));
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
-  setSessionCookies(req, res, user);
+  const csrf = setSessionCookies(req, res, user);
   audit({ actor: user.username, action: 'setup', entity: 'users', entityId: user.id, ip: req.ip });
-  res.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role } });
+  res.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role }, csrf });
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -357,20 +381,22 @@ app.post('/api/auth/login', (req, res) => {
   }
   clearFailures(key);
   db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(user.id);
-  setSessionCookies(req, res, user);
+  const csrf = setSessionCookies(req, res, user);
   audit({ actor: user.username, action: 'login', entity: 'users', entityId: user.id, ip: req.ip });
-  res.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role } });
+  res.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role }, csrf });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  clearSessionCookies(res);
+  clearSessionCookies(req, res);
   res.json({ ok: true });
 });
 
 app.get('/api/auth/me', (req, res) => {
   const session = sessionFromRequest(req);
   if (!session) return res.json({ user: null, needsSetup: !adminExists() });
-  res.json({ user: session, needsSetup: false });
+  // The token travels in the body as well as the cookie: a cross-origin client
+  // can send it back in x-csrf but cannot read the cookie to get it.
+  res.json({ user: session, needsSetup: false, csrf: session.csrf });
 });
 
 // API tokens authenticate automation. They carry their own scope, need no CSRF

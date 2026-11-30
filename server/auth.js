@@ -44,12 +44,17 @@ export function verifyPassword(password, stored) {
 const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
 const sign = (payload) => createHmac('sha256', secret()).update(payload).digest('base64url');
 
-export function createSession(user) {
+export function createSession(user, csrf) {
   const payload = b64({
     sub: user.id,
     username: user.username,
     name: user.name || user.username,
     role: user.role || 'operator',
+    // The double-submit token lives in the session too, so a client that cannot
+    // read a cookie for this origin can still prove it has the token: the
+    // bundled iOS app runs on capacitor://localhost and cannot read
+    // pbx.innotel.site's ac_csrf cookie.
+    csrf: csrf || undefined,
     exp: Date.now() + SESSION_TTL_MS
   });
   return `${payload}.${sign(payload)}`;
@@ -85,20 +90,30 @@ export function isHttps(req) {
   return req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https';
 }
 
+/**
+ * Sets the session cookies and returns the CSRF token for the response body.
+ *
+ * A request from an allowed other origin (the iOS app at capacitor://localhost)
+ * needs `SameSite=None; Secure`, or the browser drops the cookie on the way
+ * back; same-origin requests keep `Lax`, which is the stricter of the two.
+ */
 export function setSessionCookies(req, res, user) {
-  const secure = isHttps(req);
+  const crossSite = Boolean(req && req.crossSite);
+  const secure = isHttps(req) || crossSite;
   const csrf = randomBytes(18).toString('base64url');
-  const base = ['Path=/', 'SameSite=Lax', secure ? 'Secure' : ''].filter(Boolean).join('; ');
+  const base = ['Path=/', `SameSite=${crossSite ? 'None' : 'Lax'}`, secure ? 'Secure' : ''].filter(Boolean).join('; ');
   res.setHeader('Set-Cookie', [
-    `${COOKIE}=${createSession(user)}; ${base}; HttpOnly; Max-Age=${SESSION_TTL_MS / 1000}`,
+    `${COOKIE}=${createSession(user, csrf)}; ${base}; HttpOnly; Max-Age=${SESSION_TTL_MS / 1000}`,
     `${CSRF_COOKIE}=${csrf}; ${base}; Max-Age=${SESSION_TTL_MS / 1000}`
   ]);
+  return csrf;
 }
 
-export function clearSessionCookies(res) {
+export function clearSessionCookies(req, res) {
+  const sameSite = req && req.crossSite ? 'None; Secure' : 'Lax';
   res.setHeader('Set-Cookie', [
-    `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`,
-    `${CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+    `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=${sameSite}`,
+    `${CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite=${sameSite}`
   ]);
 }
 
@@ -117,9 +132,15 @@ export function csrfOk(req) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return true;
   const cookies = parseCookies(req.headers.cookie || '');
   const sent = req.headers['x-csrf'];
-  if (!cookies[CSRF_COOKIE] || !sent) return false;
+  if (!sent) return false;
+  // Prefer the token carried in the signed session (a cross-origin client has no
+  // way to read the cookie); fall back to the cookie, which is what the web app
+  // sends and what every earlier build sends.
+  const session = readSession(cookies[COOKIE]);
+  const expected = session?.csrf || cookies[CSRF_COOKIE];
+  if (!expected) return false;
   const a = Buffer.from(String(sent));
-  const b = Buffer.from(cookies[CSRF_COOKIE]);
+  const b = Buffer.from(String(expected));
   return a.length === b.length && timingSafeEqual(a, b);
 }
 

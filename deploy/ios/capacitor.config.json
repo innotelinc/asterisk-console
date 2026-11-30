@@ -3,13 +3,6 @@
   "appName": "Asterisk Console",
   "webDir": "web/dist",
   "bundledWebRuntime": false,
-  "server": {
-    "url": "https://pbx.innotel.site",
-    "cleartext": false,
-    "allowNavigation": [
-      "pbx.innotel.site"
-    ]
-  },
   "ios": {
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": false,
