@@ -389,3 +389,80 @@ which is only this volume if the install used its host path — and Asterisk's o
 spool and logs live wherever that install put them. On this instance none of
 that exists yet: no engine has been installed (`kind: null`), so there is no
 switch state in the volume to lose or restore.
+
+## Sending the console to TestFlight from GitHub
+
+`deploy/ios/` is a Capacitor shell, not a second interface. The app
+(`us.innotel.console`, shown as **Asterisk Console**) opens the console origin in
+a `WKWebView`, so every screen, sign-in and `/api` call is the deployment this
+README describes — a new console deploy reaches the app with no App Store build.
+`.github/workflows/ios-testflight.yml` builds that shell on a `macos-26` runner
+and uploads the `.ipa` to TestFlight, the same shape as sage's pipeline.
+
+**Starting a build:** Actions → *iOS TestFlight* → *Run workflow*, or push a tag
+`ios-v*`. Two inputs:
+
+| Input | Meaning | Default |
+| --- | --- | --- |
+| `marketing_version` | `CFBundleShortVersionString`. App Store Connect refuses a second build under a version already in review, so this is bumped between submissions. | `1.0` |
+| `server_url` | The console origin baked into the app | `https://pbx.innotel.site` |
+
+The build number is the workflow's `GITHUB_RUN_NUMBER`, so it rises on every run
+and no two uploads collide under one version.
+
+What the run does, in order: `npm ci` and `npm run build` for `web/dist`; copy
+`deploy/ios/capacitor.config.json` to the repo root with `server_url` written in;
+`npx cap add ios` and `npx cap sync ios`; set the version, the microphone prompt
+string (*Recordings → Record voice input* needs it in `WKWebView`) and
+`ITSAppUsesNonExemptEncryption=false` in `Info.plist`; `pod install` only if the
+Capacitor version generated a Podfile; archive and export with the Apple
+Distribution identity imported from secrets; check the archive's bundle id, both
+version fields and the baked origin; `xcrun altool --upload-app`; keep the
+`.xcarchive` and `.ipa` as a workflow artifact.
+
+The archive step turns off automatic certificate creation by importing the
+existing identity: a fresh runner has no private key for an existing certificate,
+so letting Xcode create one per run fills the account's ten-certificate cap and
+the next build is refused with *Choose a certificate to revoke*. That is why
+`IOS_DIST_P12` exists rather than only an App Store Connect key.
+
+### Secrets, and the one thing outside this repository
+
+None of these are in the repository. Add them in Settings → Secrets and
+variables → Actions (sage's values are the same account, but GitHub never
+returns a secret's value, so they have to be entered again here):
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_TEAM_ID` | the ten-character team id |
+| `ASC_KEY_ID` | App Store Connect API key id |
+| `ASC_ISSUER_ID` | App Store Connect issuer id |
+| `ASC_PRIVATE_KEY` | contents of `AuthKey_<KEY_ID>.p8` |
+| `IOS_DIST_P12` | the Apple Distribution `.p12`, base64-encoded |
+| `IOS_DIST_P12_PASSWORD` | that `.p12`'s password |
+
+And once, in App Store Connect: **My Apps → + → New App**, platform iOS, bundle
+id `us.innotel.console`. The uploader does not create app records, and without
+one `altool` rejects the upload with *app record not found* however good the
+archive is. Changing the bundle id means changing `appId` in
+`deploy/ios/capacitor.config.json` **and** creating a matching app record.
+
+### Changing the origin
+
+The origin is baked into the app at build time, not read from the web at launch,
+so an app built for one console does not follow that instance to a new URL — use
+the `server_url` input for a one-off, or edit the default in
+`deploy/ios/capacitor.config.json` and `ios-testflight.yml` for good. HTTPS only:
+`cleartext` is false and ATS refuses a self-signed or plain-http console.
+`limitsNavigationsToAppBoundDomains` stays false on purpose — turned on without a
+matching `WKAppBoundDomains` entry, WebKit refuses every `/api` call while the
+page itself still renders (the failure telno's SCIF app hit, patch 0006).
+
+### What the app is not
+
+The pipeline is written but **has not run**: this repository has no
+`APPLE_TEAM_ID`/`ASC_*` secrets and no app record yet, so no build has been
+produced or uploaded, and neither the archive nor the TestFlight listing has been
+seen. It is also only a window onto a reachable console — no offline cache, no
+push notifications, no native dialler — and it ships Capacitor's placeholder app
+icon until an `AppIcon.appiconset` is added to the project.

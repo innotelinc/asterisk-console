@@ -1,0 +1,233 @@
+name: iOS TestFlight
+
+# TestFlight needs macOS and Xcode, and this repository has neither. The workflow
+# builds the Capacitor shell around the console, signs it with the Apple
+# Distribution certificate held in repository secrets, and uploads the .ipa.
+#
+# Required repository secrets:
+#   APPLE_TEAM_ID          10-character team id
+#   ASC_KEY_ID             App Store Connect API key id
+#   ASC_ISSUER_ID          App Store Connect issuer id
+#   ASC_PRIVATE_KEY        contents of AuthKey_<KEY_ID>.p8 (raw text)
+#   IOS_DIST_P12           the Apple Distribution .p12, base64-encoded
+#   IOS_DIST_P12_PASSWORD  the .p12 password
+#
+# Outside this repository, once: an app record for us.innotel.console in App
+# Store Connect (My Apps → + → New App). Without it altool rejects the upload
+# with "app record not found", however good the archive is.
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: CFBundleShortVersionString for this build — App Store Connect will not take a second build under a version already in review
+        type: string
+        default: '1.0'
+      server_url:
+        description: Console origin the app loads
+        type: string
+        default: 'https://pbx.innotel.site'
+  push:
+    tags:
+      - 'ios-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_PRIVATE_KEY" ]; then
+            echo "ASC_KEY_ID / ASC_PRIVATE_KEY secrets are missing"; exit 1
+          fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+
+      # A fresh runner has no private key for an existing certificate, so letting
+      # Xcode create one per run is what fills the account's certificate cap:
+      # ten builds and the next is refused with "Choose a certificate to revoke".
+      # The distribution identity is imported here instead, and both the archive
+      # and the export sign with it.
+      - name: Import the distribution certificate
+        env:
+          IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+        run: |
+          if [ -z "$IOS_DIST_P12" ] || [ -z "$IOS_DIST_P12_PASSWORD" ]; then
+            echo "IOS_DIST_P12 / IOS_DIST_P12_PASSWORD secrets are missing"; exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/console-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$IOS_DIST_P12" | base64 -D > "$RUNNER_TEMP/distribution.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$KEYCHAIN" -P "$IOS_DIST_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/distribution.p12"
+          echo "=== signing identities available to this run:"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      # Cap sync refuses an empty webDir even when the app loads a remote origin,
+      # and the bundled files are what Capacitor shows before the console answers.
+      - name: Build the web bundle
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f web/dist/index.html || { echo "the web bundle was not built"; exit 1; }
+
+      - name: Create the Capacitor project
+        env:
+          SERVER_URL: ${{ inputs.server_url || 'https://pbx.innotel.site' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const config = JSON.parse(fs.readFileSync("deploy/ios/capacitor.config.json", "utf8"));
+            const url = new URL(process.argv[1]);
+            config.server.url = url.origin;
+            config.server.allowNavigation = [url.host];
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(config, null, 2) + "\n");
+            console.log("app " + config.appId + " loads " + url.origin);
+          ' "$SERVER_URL"
+          npm install --no-audit --no-fund --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          npx cap add ios
+          npx cap sync ios
+          echo "generated layout:"; ls -1 ios/App
+
+      - name: Set the version and the usage strings
+        env:
+          IOS_MARKETING_VERSION: ${{ inputs.marketing_version || '1.0' }}
+        run: |
+          PLIST=ios/App/App/Info.plist
+          set_key() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null \
+                      || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"; }
+          set_key CFBundleVersion "$GITHUB_RUN_NUMBER"
+          set_key CFBundleShortVersionString "$IOS_MARKETING_VERSION"
+          # Recordings → Record voice input captures the microphone in the page, and
+          # WKWebView refuses that without a prompt string in the bundle.
+          set_key NSMicrophoneUsageDescription "The console uses the microphone when you record a greeting, prompt or message."
+          # Answered in the binary rather than over the API after upload, so no
+          # TestFlight build sits as Missing Compliance. The app speaks HTTPS only.
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST"
+
+      - name: Install native dependencies
+        run: |
+          # Capacitor 7 ships a Podfile; Capacitor 8 moved iOS to Swift Package
+          # Manager and has none. Support both instead of assuming CocoaPods.
+          if [ -f ios/App/Podfile ]; then
+            echo "CocoaPods project - running pod install"
+            pod install --project-directory=ios/App
+          else
+            echo "No Podfile - SPM-based project, xcodebuild resolves packages"
+          fi
+
+      - name: Archive
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ]; then echo "APPLE_TEAM_ID secret is missing"; exit 1; fi
+          if [ -d ios/App/App.xcworkspace ]; then
+            CONTAINER="-workspace ios/App/App.xcworkspace"
+          else
+            CONTAINER="-project ios/App/App.xcodeproj"
+          fi
+          echo "building with $CONTAINER"
+          xcodebuild \
+            $CONTAINER \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/AsteriskConsole.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            archive
+
+      - name: Verify what was archived
+        env:
+          SERVER_URL: ${{ inputs.server_url || 'https://pbx.innotel.site' }}
+          IOS_MARKETING_VERSION: ${{ inputs.marketing_version || '1.0' }}
+        run: |
+          APP=build/AsteriskConsole.xcarchive/Products/Applications/App.app
+          test -d "$APP" || { echo "the archive holds no App.app"; exit 1; }
+          BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          echo "archived $BUNDLE $VERSION ($BUILD)"
+          test "$BUNDLE" = "us.innotel.console" || { echo "bundle id is $BUNDLE, not us.innotel.console"; exit 1; }
+          test "$VERSION" = "$IOS_MARKETING_VERSION" || { echo "version $VERSION is not $IOS_MARKETING_VERSION"; exit 1; }
+          test "$BUILD" = "$GITHUB_RUN_NUMBER" || { echo "build $BUILD is not $GITHUB_RUN_NUMBER"; exit 1; }
+          # The origin is baked into the bundled config: the app has no other way
+          # to know which console it belongs to, so a wrong one ships a wrong app.
+          grep -q "$SERVER_URL" "$APP/capacitor.config.json" \
+            || { echo "the app does not carry $SERVER_URL"; exit 1; }
+          echo "app loads $(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).server.url)' "$APP/capacitor.config.json")"
+
+      - name: Export the .ipa
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          sed -i '' "s/REPLACE_TEAM_ID/${APPLE_TEAM_ID}/" deploy/ios/ExportOptions.plist
+          xcodebuild -exportArchive \
+            -archivePath build/AsteriskConsole.xcarchive \
+            -exportOptionsPlist deploy/ios/ExportOptions.plist \
+            -exportPath build/ipa \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          IPA=$(ls build/ipa/*.ipa | head -1)
+          echo "uploading $IPA"
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --verbose
+
+      # altool returns before Apple has ingested the build. TestFlight lists it
+      # under the version in this run once processing finishes; the workflow only
+      # claims the upload, not the appearance in the app.
+      - name: Keep the archive for debugging
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-ios-archive
+          path: |
+            build/AsteriskConsole.xcarchive
+            build/ipa
+          if-no-files-found: warn
