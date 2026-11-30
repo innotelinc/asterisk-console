@@ -91,29 +91,38 @@ export function isHttps(req) {
 }
 
 /**
- * Sets the session cookies and returns the CSRF token for the response body.
+ * Cookie attributes for this request.
  *
  * A request from an allowed other origin (the iOS app at capacitor://localhost)
  * needs `SameSite=None; Secure`, or the browser drops the cookie on the way
  * back; same-origin requests keep `Lax`, which is the stricter of the two.
+ * `Secure` also follows the request's own scheme, so a console behind TLS keeps
+ * it for same-origin traffic.
  */
-export function setSessionCookies(req, res, user) {
+function cookieAttrs(req, { httpOnly = false, maxAge } = {}) {
   const crossSite = Boolean(req && req.crossSite);
-  const secure = isHttps(req) || crossSite;
+  const parts = ['Path=/', `SameSite=${crossSite ? 'None' : 'Lax'}`];
+  if (crossSite || isHttps(req)) parts.push('Secure');
+  if (httpOnly) parts.push('HttpOnly');
+  if (maxAge !== undefined) parts.push(`Max-Age=${maxAge}`);
+  return parts.join('; ');
+}
+
+/** Sets the session cookies and returns the CSRF token for the response body. */
+export function setSessionCookies(req, res, user) {
   const csrf = randomBytes(18).toString('base64url');
-  const base = ['Path=/', `SameSite=${crossSite ? 'None' : 'Lax'}`, secure ? 'Secure' : ''].filter(Boolean).join('; ');
+  const maxAge = SESSION_TTL_MS / 1000;
   res.setHeader('Set-Cookie', [
-    `${COOKIE}=${createSession(user, csrf)}; ${base}; HttpOnly; Max-Age=${SESSION_TTL_MS / 1000}`,
-    `${CSRF_COOKIE}=${csrf}; ${base}; Max-Age=${SESSION_TTL_MS / 1000}`
+    `${COOKIE}=${createSession(user, csrf)}; ${cookieAttrs(req, { httpOnly: true, maxAge })}`,
+    `${CSRF_COOKIE}=${csrf}; ${cookieAttrs(req, { maxAge })}`
   ]);
   return csrf;
 }
 
 export function clearSessionCookies(req, res) {
-  const sameSite = req && req.crossSite ? 'None; Secure' : 'Lax';
   res.setHeader('Set-Cookie', [
-    `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=${sameSite}`,
-    `${CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite=${sameSite}`
+    `${COOKIE}=; ${cookieAttrs(req, { httpOnly: true, maxAge: 0 })}`,
+    `${CSRF_COOKIE}=; ${cookieAttrs(req, { maxAge: 0 })}`
   ]);
 }
 

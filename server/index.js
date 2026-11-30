@@ -21,6 +21,7 @@ import {
   clearSessionCookies, clientAddress, csrfOk, hasRole, normaliseAddress, throttleKey, tooManyAttempts,
   recordFailure, clearFailures, tokenFromRequest
 } from './auth.js';
+import { corsFor, parseOrigins } from './cors.js';
 import {
   generateConfigs, testDialplan, hostStats, startAmi, restartAmi, getAmiState, amiConfigured,
   reloadMusicOnHold, testAmiConnection
@@ -98,29 +99,10 @@ function bundleName() {
 const app = express();
 app.disable('x-powered-by');
 
-// Other origins allowed to call this API with the session cookie, comma
-// separated. The console normally serves the page and the API from one origin,
-// where this list stays empty; the iOS app bundles the web build and loads it
-// from capacitor://localhost, so that origin has to be named here or every call
-// is blocked by CORS. A named origin gets the cookie back (SameSite=None) and a
-// CSRF token in the response body, since it cannot read this origin's cookies.
-const APP_ORIGINS = String(process.env.APP_ORIGINS || '')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+// Credentialed CORS for the origins in APP_ORIGINS, empty for the usual
+// same-origin deployment. See cors.js for what a named origin gets and why.
+app.use(corsFor(parseOrigins(process.env.APP_ORIGINS)));
 
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (!origin || !APP_ORIGINS.includes(origin)) return next();
-  req.crossSite = origin;
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-csrf, x-name, x-filename, authorization');
-  if (req.method === 'OPTIONS') return res.status(204).end();
-  next();
-});
 // Which hops may be believed when they report a client address. The login
 // throttle keys on that address, so this is what decides whether two clients
 // behind one proxy are two buckets or one shared bucket.
