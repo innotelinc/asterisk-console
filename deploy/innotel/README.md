@@ -467,14 +467,11 @@ shell and `.github/workflows/ios.yml` are what ship to that app record, and that
 is the only pipeline that has actually built it (run 46341176704, 2026-11-30,
 `signing path: automatic`, `APP_BUNDLE_ID` defaulting to `us.innotel.scif`).
 
-`innotelinc/scif` builds the same bundle id by default — `IOS_BUNDLE_ID` in its
-`testflight.yml` falls back to `us.innotel.scif` — so an upload from there would
-land on telno's app record and replace the build under the same version, two
-different apps alternating under one TestFlight listing. That repository is
-still gated off (its `VITE_API_BASE_URL` variable is the `example.com`
-placeholder, so every run is a six-second skip). If it is ever switched on, give
-it its own `IOS_BUNDLE_ID` and its own app record, and do not give it
-`us.innotel.scif`.
+`innotelinc/scif` used to build that same id. Its `IOS_BUNDLE_ID` now falls back
+to `us.innotel.privacy` — the app renamed **INNOTEL PRIVACY**, with its own app
+record — so the two repositories cannot overwrite each other. It is still gated
+off (its `VITE_API_BASE_URL` variable is the `example.com` placeholder, so every
+run is a six-second skip).
 
 The console is unaffected: `us.innotel.console` is this repository's alone.
 
