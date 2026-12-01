@@ -39,6 +39,8 @@ export type EngineState = {
   running: { state: EngineRunState; kind: EngineChoice | null; label: string; detail: string; requested: EngineChoice };
   engines: { id: EngineChoice; label: string; blurb: string }[];
   cantus: {
+    /** The relay and node are the host's own containers, not installed here. */
+    adopted: boolean;
     image: string;
     port: number;
     config: string;
@@ -49,6 +51,8 @@ export type EngineState = {
   docker: { available: boolean; socket: string; error: string | null };
   versions: EngineVersion[];
   installed: { id: string; version: string; image: string; running: boolean; status: string; startedAt: string | null } | null;
+  /** This engine is the host's own container (ENGINE_CONTAINER), not one installed here. */
+  adopted: boolean;
   install: { phase: 'idle' | 'pulling' | 'configuring' | 'starting' | 'waiting' | 'done' | 'error'; message: string; error: string | null; startedAt: string | null; finishedAt: string | null };
   settings: { ami_host: string; ami_port: string; ami_user: string; ami_secret: string; ast_config_dir: string; engine_version: string };
 };
@@ -245,13 +249,18 @@ export const api = {
   adapters: () => request<AdapterPanels>('/api/adapters'),
   faxPreflight: () => request<FaxPreflight>('/api/fax/preflight'),
   // Power the container the installer made, without pulling or recreating it.
-  startEngine: () =>
+  // The engine matters: Asterisk and Cantus have separate containers.
+  startEngine: (engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string }>(
-      '/api/setup/engine/start', { method: 'POST' }
+      '/api/setup/engine/start', { method: 'POST', body: { engine } }
     ),
-  stopEngine: () =>
+  stopEngine: (engine: EngineChoice = 'asterisk') =>
     request<{ stopped: boolean; alreadyStopped?: boolean; needsDocker?: boolean; error?: string }>(
-      '/api/setup/engine/stop', { method: 'POST' }
+      '/api/setup/engine/stop', { method: 'POST', body: { engine } }
+    ),
+  restartEngine: (engine: EngineChoice = 'asterisk') =>
+    request<{ restarted: boolean; needsDocker?: boolean; error?: string }>(
+      '/api/setup/engine/restart', { method: 'POST', body: { engine } }
     ),
   installEngine: (version: string, engine: EngineChoice = 'asterisk') =>
     request<{ started: boolean; alreadyRunning?: boolean; needsDocker?: boolean; error?: string; command?: string; compose?: string }>(

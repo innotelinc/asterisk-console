@@ -1,0 +1,51 @@
+# The console as it runs on i3 (192.168.1.53), beside the PBX it drives.
+#
+# It is an adoption deployment, not an install: the engine and the two Cantus
+# containers belong to the Telno stack and are named here, so Start, Stop and
+# Restart act on them and Build stays off. Change the names and it installs and
+# owns its own containers instead.
+#
+#   CONSOLE_IMAGE=asterisk-console:2026-11-30-i3 \
+#   SOURCE_COMMIT=<sha the image was built from> \
+#   docker compose up -d
+#
+# A compose file cannot adopt a container that `docker run` made, so the first
+# switch over needs `docker rm -f asterisk-console` once; the data is in the
+# volume, not the container.
+
+services:
+  asterisk-console:
+    image: ${CONSOLE_IMAGE:-asterisk-console:2026-11-30-i3}
+    container_name: asterisk-console
+    restart: unless-stopped
+    ports:
+      # 8082 is what NPM proxy_host row 410 forwards to. 8080 on the host is the
+      # publish port of the telno engine.
+      - "${CONSOLE_PORT:-8082}:8080"
+    group_add:
+      # The host's docker group, so the image's uid 1000 can read the socket.
+      # `getent group docker | cut -d: -f3` is 107 on i3.
+      - "${DOCKER_GID:-107}"
+    environment:
+      # Adoption: report and power these containers, never recreate them.
+      ENGINE_CONTAINER: ${ENGINE_CONTAINER:-telno}
+      CANTUS_RELAY_CONTAINER: ${CANTUS_RELAY_CONTAINER:-cantus-relay}
+      CANTUS_NODE_CONTAINER: ${CANTUS_NODE_CONTAINER:-cantus-node}
+      # One hop: the NPM container on the edge sets X-Forwarded-For.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # Shown in /api/health, so the running build can be traced to a commit.
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+      # Empty means sessions are not signed with a fixed secret; set a long
+      # random value to keep logins across restarts.
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - asterisk-console-data:/data
+
+volumes:
+  # External, because the database was migrated from i2 before compose existed:
+  # compose must not prefix it with the project name and start on an empty
+  # database beside it, and `down -v` must not be able to delete it.
+  asterisk-console-data:
+    external: true
+    name: asterisk-console-data

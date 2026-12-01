@@ -22,11 +22,16 @@ export function powerDecision(action, { docker = true, dockerLabel = '', contain
       ok: false,
       error: action === 'stop'
         ? 'No Asterisk container exists, so there is nothing to stop.'
-        : 'No Asterisk container exists yet. Install a version first; this button starts the one the console made.'
+        : action === 'restart'
+          ? 'No Asterisk container exists, so there is nothing to restart. Build it first.'
+          : 'No Asterisk container exists yet. Install a version first; this button starts the one the console made.'
     };
   }
   if (action === 'start' && container.State === 'running') {
     return { ok: true, alreadyRunning: true };
+  }
+  if (action === 'restart' && container.State !== 'running') {
+    return { ok: false, error: 'The Asterisk container is not running, so there is nothing to restart. Start it instead.' };
   }
   if (action === 'stop' && container.State !== 'running') {
     return { ok: true, alreadyStopped: true };

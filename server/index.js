@@ -39,7 +39,8 @@ import { RESET_TABLES, resetSystem, resetTable } from './system-reset.js';
 import {
   engineStatus, startEngineInstall, engineCommand, engineCompose, engineBuildCommand, engineVersion,
   engineSourceImage, prepareEngineConfig, ENGINE_VERSIONS, ENGINE_CONTAINER,
-  startEngineContainer, stopEngineContainer,
+  startEngineContainer, stopEngineContainer, restartEngineContainer,
+  startCantusEngine, stopCantusEngine, restartCantusEngine,
   ENGINES, engineKind, runningEngine, engineSnapshot, startCantusInstall, cantusCommand, cantusCompose
 } from './pbx-engine.js';
 import {
@@ -1017,7 +1018,7 @@ app.post('/api/setup/engine/install', requireRole('admin'), (req, res) => {
 
   const result = startEngineInstall(version);
   if (!result.started) {
-    return res.status(result.needsDocker ? 409 : 400).json({
+    return res.status(result.needsDocker || result.adopted ? 409 : 400).json({
       ...result,
       engines: ENGINES,
       versions: ENGINE_VERSIONS,
@@ -1047,22 +1048,45 @@ app.get('/api/setup/engine/build', requireRole('admin'), (req, res) => {
   res.json({ version, image: engineSourceImage(engineVersion(version)), command: engineBuildCommand(version) });
 });
 
-// Start and stop the engine the console installed. Install recreates the
-// container; these two only power it, so the configuration and the AMI secret
-// survive a stop and a start.
+// Power the engine the console installed. Install (or Build) recreates the
+// container; start, stop and restart only touch the existing one, so the
+// configuration and the AMI secret survive. The body names the engine, because
+// the Asterisk and Cantus status pages each have their own buttons.
+function requestedEngine(req) {
+  const asked = String(req.body?.engine || req.query?.engine || '').trim();
+  if (asked && !ENGINES.some((e) => e.id === asked)) {
+    return { error: `Unknown engine "${asked}"` };
+  }
+  return { engine: asked || engineKind() };
+}
+
 app.post('/api/setup/engine/start', requireRole('admin'), async (req, res, next) => {
+  const { engine, error } = requestedEngine(req);
+  if (error) return res.status(400).json({ error, engines: ENGINES });
   try {
-    const result = await startEngineContainer();
-    audit({ actor: req.session.username, action: 'engine_start', entity: 'settings', detail: { container: ENGINE_CONTAINER, ...result }, ip: req.ip });
-    res.status(result.error ? 409 : 200).json(result);
+    const result = engine === 'cantus' ? await startCantusEngine() : await startEngineContainer();
+    audit({ actor: req.session.username, action: 'engine_start', entity: 'settings', detail: { engine, ...result }, ip: req.ip });
+    res.status(result.error ? 409 : 200).json({ engine, ...result });
   } catch (err) { next(err); }
 });
 
 app.post('/api/setup/engine/stop', requireRole('admin'), async (req, res, next) => {
+  const { engine, error } = requestedEngine(req);
+  if (error) return res.status(400).json({ error, engines: ENGINES });
   try {
-    const result = await stopEngineContainer();
-    audit({ actor: req.session.username, action: 'engine_stop', entity: 'settings', detail: { container: ENGINE_CONTAINER, ...result }, ip: req.ip });
-    res.status(result.error ? 409 : 200).json(result);
+    const result = engine === 'cantus' ? await stopCantusEngine() : await stopEngineContainer();
+    audit({ actor: req.session.username, action: 'engine_stop', entity: 'settings', detail: { engine, ...result }, ip: req.ip });
+    res.status(result.error ? 409 : 200).json({ engine, ...result });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/setup/engine/restart', requireRole('admin'), async (req, res, next) => {
+  const { engine, error } = requestedEngine(req);
+  if (error) return res.status(400).json({ error, engines: ENGINES });
+  try {
+    const result = engine === 'cantus' ? await restartCantusEngine() : await restartEngineContainer();
+    audit({ actor: req.session.username, action: 'engine_restart', entity: 'settings', detail: { engine, ...result }, ip: req.ip });
+    res.status(result.error ? 409 : 200).json({ engine, ...result });
   } catch (err) { next(err); }
 });
 

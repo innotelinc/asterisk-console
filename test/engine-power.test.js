@@ -47,3 +47,27 @@ test('the two transitions that should act are allowed through', () => {
   assert.deepEqual(powerDecision('start', { container: { State: 'exited' } }), { ok: true });
   assert.deepEqual(powerDecision('stop', { container: { State: 'running' } }), { ok: true });
 });
+
+test('restart refuses a stopped container and points at start', () => {
+  const decision = powerDecision('restart', { container: { State: 'exited' } });
+  assert.equal(decision.ok, false);
+  assert.match(decision.error, /not running/);
+  assert.match(decision.error, /Start it instead/);
+});
+
+test('restart passes a running container through', () => {
+  assert.deepEqual(powerDecision('restart', { container: { State: 'running' } }), { ok: true });
+});
+
+test('nothing installed: restart says build first', () => {
+  const restart = powerDecision('restart', { container: null });
+  assert.equal(restart.ok, false);
+  assert.match(restart.error, /Build it first/);
+});
+
+test('no Docker endpoint refuses restart and names the endpoint', () => {
+  const restart = powerDecision('restart', { docker: false, dockerLabel: 'tcp://proxy:2375' });
+  assert.equal(restart.ok, false);
+  assert.equal(restart.needsDocker, true);
+  assert.match(restart.error, /tcp:\/\/proxy:2375/);
+});

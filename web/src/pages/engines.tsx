@@ -17,6 +17,9 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
   const [preflight, setPreflight] = useState<FaxPreflight | null>(null);
   const [preflightError, setPreflightError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [powerBusy, setPowerBusy] = useState<'start' | 'build' | 'restart' | 'stop' | null>(null);
+  // The Asterisk line Build will install; Cantus has no versions to pick.
+  const [buildVersion, setBuildVersion] = useState('');
 
   const runPreflight = useCallback(async () => {
     setChecking(true);
@@ -32,8 +35,16 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
 
   const load = useCallback(async () => {
     try {
-      setState(await api.engineState());
+      const next = await api.engineState();
+      setState(next);
       setError(null);
+      // Build defaults to the line already installed, then to the recommended
+      // one; a page that has never installed anything still has a valid pick.
+      const installedLine = String(next.installed?.version || next.settings.engine_version || '').split('.')[0];
+      const preferred = next.versions.some((v) => v.id === installedLine)
+        ? installedLine
+        : next.versions.find((v) => v.recommended)?.id || next.versions[0]?.id || '22';
+      setBuildVersion((current) => current || preferred);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -41,14 +52,43 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
     }
   }, []);
 
+  // An install runs in the background on the server; poll it like the wizard
+  // does so the page follows pulling → starting → done without a refresh.
+  const installing = Boolean(state && ['pulling', 'configuring', 'starting', 'waiting'].includes(state.install.phase));
+
   useEffect(() => {
     load();
-    const id = setInterval(load, 15000);
+    const id = setInterval(load, installing ? 2000 : 15000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, installing]);
+
+  const power = async (action: 'start' | 'build' | 'restart' | 'stop') => {
+    setError(null);
+    setPowerBusy(action);
+    try {
+      if (action === 'build') await api.installEngine(focus === 'asterisk' ? buildVersion : '', focus);
+      else if (action === 'start') await api.startEngine(focus);
+      else if (action === 'stop') await api.stopEngine(focus);
+      else await api.restartEngine(focus);
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPowerBusy(null);
+    }
+  };
 
   const run = state?.state;
   const up = (engine: 'asterisk' | 'cantus') => run === engine || run === 'both';
+  // Build recreates what this console installed; with nothing of its own there
+  // is nothing to rebuild, and a stray install would collide with the switch
+  // that is already serving calls. The wizard is the first-install path.
+  const hasEngine = focus === 'asterisk'
+    ? Boolean(state?.installed)
+    : Boolean(state?.cantus.containers?.some((c) => c.status !== 'missing'));
+  // An adopted engine is the host's own container: Start, Stop and Restart can
+  // reach it, but Build would replace something this console did not install.
+  const adopted = focus === 'asterisk' ? Boolean(state?.adopted) : Boolean(state?.cantus.adopted);
   const { engine } = meta.app;
 
   if (loading) {
@@ -105,6 +145,53 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
               <span style={{ textAlign: 'right' }}>{value}</span>
             </div>
           ))}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            {focus === 'asterisk' && (
+              <select
+                className="select"
+                style={{ width: 150 }}
+                value={buildVersion}
+                onChange={(e) => setBuildVersion(e.target.value)}
+                aria-label="Asterisk version to build"
+                disabled={Boolean(powerBusy)}
+              >
+                {state?.versions.map((v) => (
+                  <option key={v.id} value={v.id}>{v.label}</option>
+                ))}
+              </select>
+            )}
+            <button className="btn primary" onClick={() => power('start')} disabled={Boolean(powerBusy) || up(focus)}>
+              {powerBusy === 'start' ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Play" size={14} />}
+              {powerBusy === 'start' ? 'Starting…' : 'Start'}
+            </button>
+            <button
+              className="btn"
+              onClick={() => power('build')}
+              disabled={Boolean(powerBusy) || !hasEngine || adopted}
+              title={adopted
+                ? 'This is the host\'s own engine, so Build is off: rebuilding it would replace an engine this console did not install. Start, Stop and Restart work on it.'
+                : hasEngine
+                  ? 'Pull the image and recreate this engine, keeping its data'
+                  : 'No engine was built by this console. Install one from the setup wizard first.'}
+            >
+              {powerBusy === 'build' ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Download" size={14} />}
+              {powerBusy === 'build' ? 'Building…' : 'Build'}
+            </button>
+            <button className="btn" onClick={() => power('restart')} disabled={Boolean(powerBusy) || !up(focus)}>
+              {powerBusy === 'restart' ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="RefreshCw" size={14} />}
+              {powerBusy === 'restart' ? 'Restarting…' : 'Restart'}
+            </button>
+            <button className="btn danger" onClick={() => power('stop')} disabled={Boolean(powerBusy) || !up(focus)}>
+              {powerBusy === 'stop' ? <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="Square" size={14} />}
+              {powerBusy === 'stop' ? 'Stopping…' : 'Stop'}
+            </button>
+          </div>
+          {state && state.install.phase !== 'idle' && (
+            <p className="tiny muted" style={{ marginTop: 8 }}>
+              {state.install.message}
+              {state.install.error ? ` — ${state.install.error}` : ''}
+            </p>
+          )}
           {other === 'cantus' && up('cantus') && (
             <div className="alert" style={{ marginTop: 8 }}>
               <Icon name="AlertTriangle" size={15} />

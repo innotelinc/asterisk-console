@@ -108,6 +108,111 @@ and terminal get to re-read an argument first and `ps` can see it. The command a
 verifies the hash it writes and exits 1, restoring the previous one, if the bytes
 it was handed do not produce a hash that accepts them.
 
+## The console runs on i3, beside the switch (2026-11-30)
+
+`pbx.innotel.site` is served by a console container on **i3 (`192.168.1.53`)**, not by
+app 38 on i2. That is what makes the engine buttons act on the real PBX: the console
+talks to the Docker Engine API on the host that runs `telno`, and is told which
+containers to report and power.
+
+| Thing | Value |
+| --- | --- |
+| Host | i3, `192.168.1.53` |
+| Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
+| Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
+| Image | `asterisk-console:2026-11-30-i3`, built from this repository's `Dockerfile` |
+| Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
+| Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
+| Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
+| Old app | i2 container `jbtpvwsy7yiq4cawc4aoqf7n-20261130T224834` stopped, not deleted |
+
+The container is defined in `deploy/innotel/docker-compose.yml`. It was first started
+with a hand-written `docker run`; compose replaced it on 2026-12-01, and the file is
+the record now:
+
+```bash
+cd /root/deploy/asterisk-console
+CONSOLE_IMAGE=asterisk-console:2026-11-30-i3 \
+SOURCE_COMMIT=<sha the image was built from> \
+docker compose up -d
+```
+
+Every setting has a default in the file, so no `.env` is needed. Only the image tag
+and the commit it carries change per release, and both are read from the environment
+so the same file stays true. The volume is pinned by `name: asterisk-console-data`,
+because compose would otherwise prefix it with the project name and start beside an
+empty database.
+
+Switching from the `docker run` container needed `docker rm -f asterisk-console`
+once: compose refuses to adopt a container it did not create, and a port mapping
+rules out running both. The data lives in the volume, so nothing was lost.
+
+`ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
+container makes the console **report and power** it and turns **Build off** for that
+engine, because Build recreates the container it names and these belong to the Telno
+deployment. Start, Stop and Restart act on them; the Build button stays disabled with
+that reason in its tooltip. Unset, the defaults are `asterisk-console-pbx`,
+`asterisk-console-cantus-relay` and `asterisk-console-cantus-node` — the
+install-and-own behaviour a fresh console still has.
+
+What the engine API reports here (admin only, `/api/setup/engine`): `adopted: true`,
+`installed` = `telno:2026-11-30-c12bca9` with its real state, and `state` =
+`asterisk`. The first check found `cantus-relay` and `cantus-node` up beside it, and
+the page said "split voice plane" — correctly, since two engines answering the same
+extensions is a fault. Both Cantus containers then exited on their own at 00:29:51
+UTC on 1 December (`cantus-relay` was `unhealthy` first; its restart policy is
+`no`), so nothing was stopped here to settle it. They were left down: `telno` is what
+answers `telno.innotel.site`, and bringing Cantus back beside it recreates exactly the
+state the classifier warns about. To make that switch deliberately, use the Stop
+button on Asterisk first, then Start on Cantus.
+
+The Version row shows the container's image tag when the engine is adopted, because
+`telno:2026-…` is not Asterisk 2026.
+
+The AMI settings did not change: `ami_host` is `192.168.1.53`, `ami_port` `5038`. The
+switch binds AMI on `0.0.0.0:5038` with host networking, so the console reaches it from
+the bridge network without host networking of its own.
+
+### Updating it
+
+This path has no panel. Build on a host with the repository, then ship the image:
+
+```bash
+docker build -t asterisk-console:<date> .
+docker save asterisk-console:<date> | gzip -1 > /tmp/console.tar.gz
+# i5 → i1 → i3 (scp, or the i3 registry on :5000 once it has a TLS/insecure entry)
+gunzip -c /tmp/console.tar.gz | docker load
+cd /root/deploy/asterisk-console
+CONSOLE_IMAGE=asterisk-console:<date> SOURCE_COMMIT=<sha> docker compose up -d
+```
+
+`up -d` recreates the container because the image named in `CONSOLE_IMAGE` changed;
+the volume is untouched. `docker compose config` prints what it will do first.
+
+One caveat from the first build: `RUN npm test` inside the image hung on i5 — the same
+suite finishes in about seven seconds on the host — so the shipped image was built from
+a copy of the Dockerfile with `COPY test ./test` and `RUN npm test` removed, after the
+suite had passed against the same tree. Keep that stage: it is what stops a red commit
+reaching a tag.
+
+### Rolling back
+
+```bash
+# edge back to app 38 on i2
+incus exec proxy -- docker exec cerulean-npm-db mysql -unginxpm -p"$DB_MYSQL_PASSWORD" -h127.0.0.1 npm \
+  -e 'update proxy_host set forward_host="192.168.1.52", forward_port=8097 where id=410'
+# /data/nginx/proxy_host/410.conf: set $server/$port back (a .bak-i3-<stamp> copy sits beside it)
+incus exec proxy -- docker exec cerulean-npm nginx -s reload
+ssh root@192.168.1.52 'docker start jbtpvwsy7yiq4cawc4aoqf7n-20261130T224834'
+ssh root@192.168.1.53 'cd /root/deploy/asterisk-console && docker compose stop'
+```
+
+`docker compose stop` keeps the container for `docker compose start`; `docker compose
+down` would remove it and leave the volume, which is what the next `up -d` expects.
+
+The i2 volume `jbtpvwsy7yiq4cawc4aoqf7n-pbx-data` still holds the database as it was at
+23:47 UTC on 2026-11-30, so writes made on i3 after that are not in it.
+
 ## Where the edge and the Coolify panel actually are
 
 Neither answers on the address it looks like it owns — both are incus containers,

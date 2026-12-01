@@ -31,8 +31,15 @@ import { powerDecision } from './engine-power.js';
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 
-/** The container this module owns. A fixed name keeps reinstalls idempotent. */
-export const ENGINE_CONTAINER = 'asterisk-console-pbx';
+/**
+ * The container this module drives. A fixed default keeps reinstalls idempotent;
+ * ENGINE_CONTAINER names a container the console did not create — an engine that
+ * was already running on the host — so Start, Stop and Restart drive it without
+ * installing anything.
+ */
+export const ENGINE_CONTAINER = process.env.ENGINE_CONTAINER || 'asterisk-console-pbx';
+/** True when the engine is one this console adopted instead of installing. */
+export const ENGINE_ADOPTED = Boolean(process.env.ENGINE_CONTAINER);
 const ENGINE_LABEL = 'com.asterisk-console.engine';
 
 /**
@@ -454,6 +461,16 @@ export function engineInstallState() {
 export function startEngineInstall(version) {
   const chosen = engineVersion(version);
   if (!chosen) return { started: false, error: `Unknown Asterisk version "${version}"` };
+  // Build replaces the container it is pointed at. When that container is the
+  // host's own engine — named by ENGINE_CONTAINER rather than created here —
+  // rebuilding it would throw away an engine this console does not own.
+  if (ENGINE_ADOPTED) {
+    return {
+      started: false,
+      adopted: true,
+      error: `This console reports the host's own Asterisk container (${ENGINE_CONTAINER}) instead of installing one, so Build would replace an engine it does not own. Start, Stop and Restart act on that container; install from the setup wizard on a console that owns its engine.`
+    };
+  }
   if (installRunning) return { started: true, alreadyRunning: true };
   if (!dockerAvailable()) {
     return {
@@ -489,7 +506,7 @@ export function startEngineInstall(version) {
 
       installState = { ...installState, phase: 'starting', message: 'Starting the Asterisk container…' };
       // One engine owns the voice plane at a time: switching here stops Cantus.
-      const stoppedCantus = await stopCantusContainers();
+      const stoppedCantus = await removeCantusContainers();
       if (stoppedCantus.length) {
         installState = { ...installState, message: `Stopped ${stoppedCantus.join(' and ')}; starting Asterisk…` };
       }
@@ -594,6 +611,7 @@ export async function startEngineContainer() {
   // The AMI client may still be holding the socket it opened while the engine
   // was down; reconnect so the console reports the engine, not its last attempt.
   restartAmi();
+  engineProbe = { at: 0, value: null };
   return { started: true };
 }
 
@@ -611,7 +629,30 @@ export async function stopEngineContainer() {
   if (decision.alreadyStopped) return { stopped: true, alreadyStopped: true };
 
   await docker('POST', `/containers/${container.Id}/stop?t=10`);
+  engineProbe = { at: 0, value: null };
   return { stopped: true };
+}
+
+/**
+ * Restart the Asterisk container in place, without recreating it.
+ *
+ * This is the button for a configuration change Asterisk did not pick up: the
+ * container, its published ports and the AMI secret stay exactly as they are.
+ * A stopped container is refused rather than started, because "restart" on
+ * something that is down would hide that it was down in the first place.
+ */
+export async function restartEngineContainer() {
+  const reachable = dockerAvailable();
+  const container = reachable ? await findContainer().catch(() => null) : null;
+  const decision = powerDecision('restart', { docker: reachable, dockerLabel: dockerEndpointLabel(), container });
+  if (!decision.ok) return { restarted: false, ...decision };
+
+  await docker('POST', `/containers/${container.Id}/restart?t=10`, { timeout: 60000 });
+  // The AMI socket was closed by the restart; reconnect so the console reports
+  // the engine rather than the attempt it gave up on.
+  restartAmi();
+  engineProbe = { at: 0, value: null };
+  return { restarted: true };
 }
 
 /** What the wizard shows: the chosen engine, Docker availability, what is running. */
@@ -629,7 +670,9 @@ export async function engineStatus() {
     docker: { available: dockerAvailable(), socket: dockerEndpointLabel(), error: null },
     versions: ENGINE_VERSIONS,
     installed: null,
+    adopted: ENGINE_ADOPTED,
     cantus: {
+      adopted: CANTUS_ADOPTED,
       image: cantusImage(),
       port: cantusPort(),
       config: cantusDir(),
@@ -664,9 +707,12 @@ export async function engineStatus() {
       const labelled = container.Labels?.[ENGINE_LABEL]
         || container.Labels?.['com.asterisk-console.version']
         || '';
+      // An adopted container's image tag is its version: `telno:2026-11-30-…` is
+      // not Asterisk 2026, and versionFromImage would read it as one.
+      const imageTag = String(container.Image || '').includes(':') ? container.Image.split(':').pop() : '';
       status.installed = {
         id: container.Id.slice(0, 12),
-        version: labelled || versionFromImage(container.Image) || status.settings.engine_version,
+        version: labelled || (ENGINE_ADOPTED && imageTag) || versionFromImage(container.Image) || status.settings.engine_version,
         image: container.Image,
         running: container.State === 'running',
         status: container.Status || container.State || '',
@@ -845,10 +891,16 @@ export async function runningEngine({ fresh = false } = {}) {
   return value;
 }
 
+/**
+ * The two Cantus containers. CANTUS_RELAY_CONTAINER / CANTUS_NODE_CONTAINER name
+ * a pair the host already runs, so power actions reach them without installing.
+ */
 const CANTUS_CONTAINERS = {
-  relay: 'asterisk-console-cantus-relay',
-  node: 'asterisk-console-cantus-node'
+  relay: process.env.CANTUS_RELAY_CONTAINER || 'asterisk-console-cantus-relay',
+  node: process.env.CANTUS_NODE_CONTAINER || 'asterisk-console-cantus-node'
 };
+/** True when the Cantus containers are the host's own, not ones installed here. */
+export const CANTUS_ADOPTED = Boolean(process.env.CANTUS_RELAY_CONTAINER || process.env.CANTUS_NODE_CONTAINER);
 /** The name the node dials: the relay's alias on the console's network. */
 const CANTUS_ALIAS = 'cantus';
 const CANTUS_IMAGE_DEFAULT = 'ghcr.io/innotelinc/cantus:main';
@@ -913,12 +965,113 @@ async function removeContainer(name) {
 }
 
 /** Stop and remove both Cantus containers. Returns the names that were there. */
-async function stopCantusContainers() {
+async function removeCantusContainers() {
   const stopped = [];
   for (const name of Object.values(CANTUS_CONTAINERS)) {
     if (await removeContainer(name).catch(() => false)) stopped.push(name);
   }
   return stopped;
+}
+
+/** The relay and node containers as Docker reports them, or null when absent. */
+async function cantusPowerContainers() {
+  const relay = await findNamedContainer(CANTUS_CONTAINERS.relay).catch(() => null);
+  const node = await findNamedContainer(CANTUS_CONTAINERS.node).catch(() => null);
+  return { relay, node };
+}
+
+/**
+ * Power the Cantus containers the console installed, without pulling or
+ * recreating them. The relay is started before the node, because the node dials
+ * the relay and a node that starts first would give up on its first attempt.
+ */
+export async function startCantusEngine() {
+  if (!dockerAvailable()) {
+    return {
+      started: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}, so the console cannot start Cantus.`
+    };
+  }
+  const { relay, node } = await cantusPowerContainers();
+  if (!relay) {
+    return {
+      started: false,
+      error: 'No Cantus containers exist yet. Build Cantus first; this button starts the ones the console made.'
+    };
+  }
+
+  const started = [];
+  for (const container of [relay, node].filter(Boolean)) {
+    if (container.State === 'running') continue;
+    await docker('POST', `/containers/${container.Id}/start`);
+    started.push(container.Names?.[0]?.replace(/^\//, '') || container.Id);
+  }
+  engineProbe = { at: 0, value: null };
+  return started.length ? { started: true, containers: started } : { started: true, alreadyRunning: true };
+}
+
+/** Stop both Cantus containers, keeping them and their configuration. */
+export async function stopCantusEngine() {
+  if (!dockerAvailable()) {
+    return {
+      stopped: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}, so the console cannot stop Cantus.`
+    };
+  }
+  const { relay, node } = await cantusPowerContainers();
+  if (!relay && !node) {
+    return { stopped: false, error: 'No Cantus containers exist, so there is nothing to stop.' };
+  }
+
+  const stopped = [];
+  // Node first: stopping the relay underneath a running node would leave it
+  // reconnecting until its own stop lands.
+  for (const container of [node, relay].filter(Boolean)) {
+    if (container.State !== 'running') continue;
+    await docker('POST', `/containers/${container.Id}/stop?t=10`);
+    stopped.push(container.Names?.[0]?.replace(/^\//, '') || container.Id);
+  }
+  engineProbe = { at: 0, value: null };
+  return stopped.length ? { stopped: true, containers: stopped } : { stopped: true, alreadyStopped: true };
+}
+
+/** Restart the Cantus containers in place; a stopped relay is refused. */
+export async function restartCantusEngine() {
+  if (!dockerAvailable()) {
+    return {
+      restarted: false,
+      needsDocker: true,
+      error: `No Docker endpoint at ${dockerEndpointLabel()}, so the console cannot restart Cantus.`
+    };
+  }
+  const { relay, node } = await cantusPowerContainers();
+  if (!relay) {
+    return { restarted: false, error: 'No Cantus container exists, so there is nothing to restart. Build it first.' };
+  }
+  if (relay.State !== 'running') {
+    return { restarted: false, error: 'The Cantus relay is not running, so there is nothing to restart. Start it instead.' };
+  }
+
+  await docker('POST', `/containers/${relay.Id}/restart?t=10`, { timeout: 60000 });
+  // The node must find the relay up when it comes back; restart it only after
+  // the relay's own healthcheck says it is serving again.
+  const relayUp = await waitForHealthy(CANTUS_CONTAINERS.relay);
+  if (!relayUp.ok) {
+    engineProbe = { at: 0, value: null };
+    return { restarted: false, error: `The Cantus relay restarted but did not come back: ${relayUp.reason}.` };
+  }
+  if (node) {
+    await docker('POST', `/containers/${node.Id}/restart?t=10`, { timeout: 60000 });
+    const nodeUp = await waitForHealthy(CANTUS_CONTAINERS.node);
+    if (!nodeUp.ok) {
+      engineProbe = { at: 0, value: null };
+      return { restarted: false, error: `The Cantus node restarted but did not come back: ${nodeUp.reason}.` };
+    }
+  }
+  engineProbe = { at: 0, value: null };
+  return { restarted: true };
 }
 
 /** The state of each Cantus container, or `missing` when it was never made. */
@@ -951,6 +1104,15 @@ function cantusMount(base) {
  * node's first dial does not decide whether the switch works.
  */
 export function startCantusInstall() {
+  // Same rule as the Asterisk engine: Build recreates what it names, so it
+  // refuses to rebuild containers this console was merely pointed at.
+  if (CANTUS_ADOPTED) {
+    return {
+      started: false,
+      adopted: true,
+      error: `This console reports the host's own Cantus containers (${CANTUS_CONTAINERS.relay} and ${CANTUS_CONTAINERS.node}) instead of installing them, so Build would replace them. Start, Stop and Restart act on those containers.`
+    };
+  }
   if (installRunning) return { started: true, alreadyRunning: true };
   if (!dockerAvailable()) {
     // Write what can be written so the printed command has files to mount, but
@@ -994,7 +1156,7 @@ export function startCantusInstall() {
       const port = cantusPort();
 
       installState = { ...installState, phase: 'starting', message: 'Stopping the other engine and starting Cantus…' };
-      await stopCantusContainers();
+      await removeCantusContainers();
       // Only one engine at a time: Asterisk would otherwise keep answering SIP.
       const pbx = await findContainer().catch(() => null);
       if (pbx) {
