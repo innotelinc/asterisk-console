@@ -1,6 +1,6 @@
 {
   "appId": "us.innotel.console",
-  "appName": "Asterisk Console",
+  "appName": "System Console",
   "webDir": "web/dist",
   "bundledWebRuntime": false,
   "ios": {
