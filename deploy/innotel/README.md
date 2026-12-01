@@ -120,7 +120,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-11-30-6d552df`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-11-30-53b8106`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
@@ -132,8 +132,8 @@ the record now:
 
 ```bash
 cd /root/deploy/asterisk-console
-CONSOLE_IMAGE=asterisk-console:2026-11-30-6d552df \
-SOURCE_COMMIT=6d552dfe46e112727547bceef1065b9ae217d18f \
+CONSOLE_IMAGE=asterisk-console:2026-11-30-53b8106 \
+SOURCE_COMMIT=53b810642689bd4bcca1981ef8c9fef5b42b1bbc \
 docker compose up -d
 ```
 
@@ -153,25 +153,31 @@ The engine is not started by hand either: `telno` is the `telno` service in
 `/opt/telno-deploy/docker-compose.53.yml` (host networking, three volumes,
 `restart: unless-stopped`). The console powers that container **by name**
 (`docker start|stop|restart`), not through compose, which is what lets it act on a
-container it did not create. On 2026-12-01 the running container carried
-`restart: no` while its file said `unless-stopped`, so it was put back in line
-without a recreate (a recreate is a 25-second outage of the live switch, so it is
-not something a console deploy does):
+container it did not create.
 
-```bash
-docker update --restart unless-stopped telno
-docker inspect telno --format '{{.HostConfig.RestartPolicy.Name}}'   # unless-stopped
-cd /opt/telno-deploy && docker compose -f docker-compose.53.yml config --quiet && \
-  docker compose -f docker-compose.53.yml ps
-```
+The file's `restart: unless-stopped` is overridden on this host within ten
+minutes, by design. `stagger-policy.timer` runs `/root/i3-stagger-policy.sh`
+every 10 minutes and sets `restart=no` on **every** container on i3, so that
+`stagger-start.service` (ordered after `docker.service`) can start them one at a
+time instead of letting Docker fire them all at once and drive i3's ZFS/root-LV
+I/O stall. It is not telno-specific and not drift: the script walks
+`docker ps -aq`, and `/var/log/stagger-policy.log` names the container and the
+change (`telno: restart unless-stopped -> no`). Two consequences:
 
-That policy lives on the container, not in the file, so it is worth re-reading
-before trusting it: it read `no` again on 2026-12-01 01:46 on the same container
-(created 00:47:50), and `docker update` was run again. Neither `telno-watch` nor
-`telno-autodeploy` on i3 calls `docker update` — they probe and deploy, nothing
-else — so the host does not say what cleared it. If it returns, recreate through
-the file (`docker compose -f docker-compose.53.yml up -d`, ~25 s) instead of
-patching again: a fresh container takes `unless-stopped` from the file.
+- `docker update --restart unless-stopped telno` holds only until the next tick
+  (:08, :18, :28 … past the hour) and then reverts. Re-running it changes nothing
+  durable, which is why it was done twice on 2026-12-01 before the cause was
+  found.
+- Recreating from the compose file does not fix it either, and is not worth the
+  ~25 s outage of a live switch. The container's stored
+  `com.docker.compose.config-hash` matches the file, so it was *created* with
+  `unless-stopped` and the policy was overwritten afterwards; a fresh container
+  takes `unless-stopped` from the file and the next tick sets `no` again.
+
+telno is covered by that ordering: `/root/i3-stagger-start.sh` walks
+`docker ps -a`, data stores first, skipping only names listed in
+`/etc/stagger-skip`, so after a host reboot it is started serially like the rest.
+`restart: no` plus the staggered starter is the intended state here, not a fault.
 
 `ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
 container makes the console **report and power** it and turns **Build off** for that
@@ -193,11 +199,13 @@ channels and 0 active calls, so nothing was dropped; the container was down for
 the 17 seconds between the two clicks. The temporary admin was deleted
 afterwards.
 
-One cosmetic lag showed up in that run: for a second or two after Start the
-detail line under the heading still read "The Asterisk container is Exited (0)
-14 seconds ago" while the badge above and the Container row already said running
-and `Up (health: starting)`. The next poll corrected it, so it is a stale string
-in one line, not a wrong state.
+One cosmetic lag showed up in that run: after Start the detail line under the
+heading still read "The Asterisk container is Exited (0) 14 seconds ago" while
+the badge above and the Container row already said running and `Up (health:
+starting)`. That line came from `meta`, which is read once when the app loads,
+while the badge and the Container row came from the polled engine state, so no
+later poll changed it. `53b8106` renders the polled `state.detail` and falls
+back to `meta`'s copy, so the line now moves with the container.
 
 What the engine API reports here (admin only, `/api/setup/engine`): `adopted: true`,
 `installed` = the `telno:` image tag the container is running with its real state, and
@@ -256,11 +264,12 @@ the volume is untouched. `docker compose config` prints what it will do first.
 The first images were built from a copy of the Dockerfile with `COPY test ./test` and
 `RUN npm test` removed, because the suite hung inside the build on i5 while it finished
 in seconds on the host. That no longer reproduces: `2026-11-30-6d552df` was built on i5
-from the file as committed, test stage included, and the stage passed. Keep the stage —
+from the file as committed, test stage included, and the stage passed; `53b8106` was
+built the same way. Keep the stage —
 it is what stops a red commit reaching a tag.
 
 The running build identifies itself. After the 2026-12-01 update `/api/health` answered
-`{"ok":true,...,"bundle":"index-xQffXvPf.js","commit":"6d552dfe46e1..."}`, which is how
+`{"ok":true,...,"bundle":"index-RdDoBCHm.js","commit":"53b810642689..."}`, which is how
 the container is checked against the commit it is supposed to carry.
 
 ### Rolling back
