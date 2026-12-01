@@ -147,6 +147,22 @@ Switching from the `docker run` container needed `docker rm -f asterisk-console`
 once: compose refuses to adopt a container it did not create, and a port mapping
 rules out running both. The data lives in the volume, so nothing was lost.
 
+The engine is not started by hand either: `telno` is the `telno` service in
+`/opt/telno-deploy/docker-compose.53.yml` (host networking, three volumes,
+`restart: unless-stopped`). The console powers that container **by name**
+(`docker start|stop|restart`), not through compose, which is what lets it act on a
+container it did not create. On 2026-12-01 the running container carried
+`restart: no` while its file said `unless-stopped`, so it was put back in line
+without a recreate (a recreate is a 25-second outage of the live switch, so it is
+not something a console deploy does):
+
+```bash
+docker update --restart unless-stopped telno
+docker inspect telno --format '{{.HostConfig.RestartPolicy.Name}}'   # unless-stopped
+cd /opt/telno-deploy && docker compose -f docker-compose.53.yml config --quiet && \
+  docker compose -f docker-compose.53.yml ps
+```
+
 `ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
 container makes the console **report and power** it and turns **Build off** for that
 engine, because Build recreates the container it names and these belong to the Telno
@@ -156,8 +172,8 @@ that reason in its tooltip. Unset, the defaults are `asterisk-console-pbx`,
 install-and-own behaviour a fresh console still has.
 
 What the engine API reports here (admin only, `/api/setup/engine`): `adopted: true`,
-`installed` = `telno:2026-11-30-c12bca9` with its real state, and `state` =
-`asterisk`. The first check found `cantus-relay` and `cantus-node` up beside it, and
+`installed` = the `telno:` image tag the container is running with its real state, and
+`state` = `asterisk`. The first check found `cantus-relay` and `cantus-node` up beside it, and
 the page said "split voice plane" — correctly, since two engines answering the same
 extensions is a fault. Both Cantus containers then exited on their own at 00:29:51
 UTC on 1 December (`cantus-relay` was `unhealthy` first; its restart policy is
@@ -169,9 +185,27 @@ button on Asterisk first, then Start on Cantus.
 The Version row shows the container's image tag when the engine is adopted, because
 `telno:2026-…` is not Asterisk 2026.
 
-The AMI settings did not change: `ami_host` is `192.168.1.53`, `ami_port` `5038`. The
-switch binds AMI on `0.0.0.0:5038` with host networking, so the console reaches it from
-the bridge network without host networking of its own.
+The AMI host and port were already right: `ami_host` is `192.168.1.53`, `ami_port`
+`5038`, and the switch binds AMI on `0.0.0.0:5038` with host networking, so the console
+reaches it from the bridge network without host networking of its own.
+
+The **credentials** were not. The console arrived from i2 holding user `console` and a
+nine-character secret, and `telno`'s `/etc/asterisk/manager.conf` carries one account,
+`[telno]`, with a 40-character secret. AMI answered the TCP connect and refused the
+login, so `/api/dashboard` reported `ami.connected: false` before and after a restart
+and the console could not see live channels. Nothing was added to `manager.conf` — it is
+generated, so a hand-added account would disappear on the next config write. The console
+now signs in as `telno` with that account's secret, saved through the console's own
+`PUT /api/settings` (`ami_user`, `ami_secret`), which drops the old AMI socket and opens
+a new one:
+
+```bash
+curl -s https://pbx.innotel.site/api/dashboard   # signed in: "ami":{"connected":true}
+docker exec telno asterisk -rx 'manager show connected'   # telno from 172.x
+```
+
+If `manager.conf` is ever regenerated with a new secret, the same settings save is the
+fix; until then the dashboard reports the link as disconnected and says so by name.
 
 ### Updating it
 
