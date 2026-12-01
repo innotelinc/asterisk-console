@@ -164,9 +164,10 @@ I/O stall. It is not telno-specific and not drift: the script walks
 `docker ps -aq`, and `/var/log/stagger-policy.log` names the container and the
 change (`telno: restart unless-stopped -> no`). Two consequences:
 
-- `docker update --restart unless-stopped telno` holds only until the next tick
-  (:08, :18, :28 … past the hour) and then reverts. Re-running it changes nothing
-  durable, which is why it was done twice on 2026-12-01 before the cause was
+- `docker update --restart unless-stopped telno` holds only until the next tick,
+  at most ten minutes later, and then reverts — caught happening at 21:29:15 on
+  2026-12-01, one tick after a manual update. Re-running it changes nothing
+  durable, which is why it was done twice that evening before the cause was
   found.
 - Recreating from the compose file does not fix it either, and is not worth the
   ~25 s outage of a live switch. The container's stored
