@@ -120,7 +120,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-11-30-i3`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-11-30-6d552df`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
@@ -132,16 +132,18 @@ the record now:
 
 ```bash
 cd /root/deploy/asterisk-console
-CONSOLE_IMAGE=asterisk-console:2026-11-30-i3 \
-SOURCE_COMMIT=<sha the image was built from> \
+CONSOLE_IMAGE=asterisk-console:2026-11-30-6d552df \
+SOURCE_COMMIT=6d552dfe46e112727547bceef1065b9ae217d18f \
 docker compose up -d
 ```
 
-Every setting has a default in the file, so no `.env` is needed. Only the image tag
-and the commit it carries change per release, and both are read from the environment
-so the same file stays true. The volume is pinned by `name: asterisk-console-data`,
-because compose would otherwise prefix it with the project name and start beside an
-empty database.
+Every setting has a default in the file, so nothing else needs an `.env`. Only the
+image tag and the commit it carries change per release, and both live in
+`/root/deploy/asterisk-console/.env` on i3, so a plain `docker compose up -d` there
+ships the build the file names instead of falling back to the default tag. The
+default in the file is still the tag of the last shipped build, so the two agree.
+The volume is pinned by `name: asterisk-console-data`, because compose would
+otherwise prefix it with the project name and start beside an empty database.
 
 Switching from the `docker run` container needed `docker rm -f asterisk-console`
 once: compose refuses to adopt a container it did not create, and a port mapping
@@ -163,6 +165,14 @@ cd /opt/telno-deploy && docker compose -f docker-compose.53.yml config --quiet &
   docker compose -f docker-compose.53.yml ps
 ```
 
+That policy lives on the container, not in the file, so it is worth re-reading
+before trusting it: it read `no` again on 2026-12-01 01:46 on the same container
+(created 00:47:50), and `docker update` was run again. Neither `telno-watch` nor
+`telno-autodeploy` on i3 calls `docker update` — they probe and deploy, nothing
+else — so the host does not say what cleared it. If it returns, recreate through
+the file (`docker compose -f docker-compose.53.yml up -d`, ~25 s) instead of
+patching again: a fresh container takes `unless-stopped` from the file.
+
 `ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
 container makes the console **report and power** it and turns **Build off** for that
 engine, because Build recreates the container it names and these belong to the Telno
@@ -170,6 +180,24 @@ deployment. Start, Stop and Restart act on them; the Build button stays disabled
 that reason in its tooltip. Unset, the defaults are `asterisk-console-pbx`,
 `asterisk-console-cantus-relay` and `asterisk-console-cantus-node` — the
 install-and-own behaviour a fresh console still has.
+
+All four buttons were driven from the running page on 2026-12-01, signed in as an
+admin in a real browser, not only through the API. Restart had already been
+pressed that way; Stop and Start were not. Stop answered
+`200 {"stopped":true}`, the card turned to "Asterisk is not running" with Stop
+and Restart disabled and AMI "Not available"; Start answered
+`200 {"started":true}`, the container came back `Up (healthy)` on the same
+`telno:2026-11-30-c02a4b3` image, and `/api/dashboard` reported
+`ami.connected: true` again without a page reload. The switch carried 0 active
+channels and 0 active calls, so nothing was dropped; the container was down for
+the 17 seconds between the two clicks. The temporary admin was deleted
+afterwards.
+
+One cosmetic lag showed up in that run: for a second or two after Start the
+detail line under the heading still read "The Asterisk container is Exited (0)
+14 seconds ago" while the badge above and the Container row already said running
+and `Up (health: starting)`. The next poll corrected it, so it is a stale string
+in one line, not a wrong state.
 
 What the engine API reports here (admin only, `/api/setup/engine`): `adopted: true`,
 `installed` = the `telno:` image tag the container is running with its real state, and
@@ -212,22 +240,28 @@ fix; until then the dashboard reports the link as disconnected and says so by na
 This path has no panel. Build on a host with the repository, then ship the image:
 
 ```bash
-docker build -t asterisk-console:<date> .
-docker save asterisk-console:<date> | gzip -1 > /tmp/console.tar.gz
-# i5 → i1 → i3 (scp, or the i3 registry on :5000 once it has a TLS/insecure entry)
-gunzip -c /tmp/console.tar.gz | docker load
+docker build -t asterisk-console:<date>-<short-sha> .
+docker save asterisk-console:<date>-<short-sha> \
+  | ssh root@192.168.1.51 'ssh root@192.168.1.53 "docker load"'
+# on i3; the .env is what a plain `up -d` reads
 cd /root/deploy/asterisk-console
-CONSOLE_IMAGE=asterisk-console:<date> SOURCE_COMMIT=<sha> docker compose up -d
+printf 'CONSOLE_IMAGE=asterisk-console:<date>-<short-sha>\nSOURCE_COMMIT=<full sha>\n' > .env
+docker compose up -d
+curl -s http://127.0.0.1:8082/api/health   # commit=<full sha>
 ```
 
 `up -d` recreates the container because the image named in `CONSOLE_IMAGE` changed;
 the volume is untouched. `docker compose config` prints what it will do first.
 
-One caveat from the first build: `RUN npm test` inside the image hung on i5 — the same
-suite finishes in about seven seconds on the host — so the shipped image was built from
-a copy of the Dockerfile with `COPY test ./test` and `RUN npm test` removed, after the
-suite had passed against the same tree. Keep that stage: it is what stops a red commit
-reaching a tag.
+The first images were built from a copy of the Dockerfile with `COPY test ./test` and
+`RUN npm test` removed, because the suite hung inside the build on i5 while it finished
+in seconds on the host. That no longer reproduces: `2026-11-30-6d552df` was built on i5
+from the file as committed, test stage included, and the stage passed. Keep the stage —
+it is what stops a red commit reaching a tag.
+
+The running build identifies itself. After the 2026-12-01 update `/api/health` answered
+`{"ok":true,...,"bundle":"index-xQffXvPf.js","commit":"6d552dfe46e1..."}`, which is how
+the container is checked against the commit it is supposed to carry.
 
 ### Rolling back
 
