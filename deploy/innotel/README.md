@@ -188,6 +188,55 @@ that reason in its tooltip. Unset, the defaults are `asterisk-console-pbx`,
 `asterisk-console-cantus-relay` and `asterisk-console-cantus-node` — the
 install-and-own behaviour a fresh console still has.
 
+### The engine is its own container (2026-12-01)
+
+`ENGINE_CONTAINER` named `telno`, and `telno` was the console **and** the switch in
+one container: Stop on the Asterisk page stopped `telno.innotel.site`, the
+directory and the API with it, and there was no way to reach Cantus without that
+outage. The platform image now has three roles, chosen by `TELNO_ROLE`:
+
+| Role | Starts | Used by |
+| --- | --- | --- |
+| `app` | the control plane only (supervisor program `telno`) | `telno` on i3 |
+| `engine` | Asterisk only, plus the RTP trace arm | `telno-engine` on i3 |
+| `all` (default) | both, as before | a one-container install |
+
+The engine container holds no database and mints no secrets: it waits for the
+`/etc/asterisk` volume the control plane writes, shares the voicemail/fax spool,
+and answers on the host's own stack, so AMI 5038, SIP 5060 and RTP 10000-10100
+are where they were and the carrier's forwards are unchanged.
+
+`/opt/telno-deploy/docker-compose.53.yml` now runs both services from one image
+(`telno:2026-11-30-2007ec8`, the commit that added the roles). The previous file
+is kept as `docker-compose.53.yml.bak-engine-split`. The console's `.env` carries
+`ENGINE_CONTAINER=telno-engine`, and the container was recreated to read it:
+
+```bash
+printf 'ENGINE_CONTAINER=telno-engine\n' >> /root/deploy/asterisk-console/.env
+cd /root/deploy/asterisk-console && docker compose up -d
+```
+
+What the split was checked against, after the recreate:
+
+| Check | Result |
+| --- | --- |
+| `docker ps` | `telno` healthy, `telno-engine` healthy, both on `telno:2026-11-30-2007ec8` |
+| `telno` log | `starting the platform without a switch`, `[telephony] AMI connected` |
+| `telno-engine` log | `Asterisk Ready.` then the trace arm exiting 0 |
+| `/api/healthz` on 8080 | 200, and `/api/system/status` reports `telephony.connected: true` over AMI |
+| adopted container | the console reads `telno-engine` (`running`) through `/var/run/docker.sock` |
+| console | log reads `System Control v1.0.0 listening`, `/api/health` 200 through the edge |
+
+Stop on the Asterisk page now stops the switch and leaves the platform serving;
+Start brings Asterisk back. The platform container restarted once during the
+change (about 20 s), which is the compose recreate, not the button.
+
+Coolify app 38 was also redeployed on 2026-12-01 (its container is
+`jbtpvwsy7yiq4cawc4aoqf7n-20261201T021620` on i2, built from `d83b81a`) and its
+stored `pbx_name` set to `System Control`. That app does not serve
+`pbx.innotel.site` — the i3 container above does — so the redeploy is a kept-in-step
+copy, not the live console.
+
 All four buttons were driven from the running page on 2026-12-01, signed in as an
 admin in a real browser, not only through the API. Restart had already been
 pressed that way; Stop and Start were not. Stop answered
