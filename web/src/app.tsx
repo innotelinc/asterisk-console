@@ -178,7 +178,7 @@ export default function App() {
   const activeEntity = route.page === 'entity' ? route.entity : undefined;
   const navLabel = activeEntity
     ? meta?.entities[activeEntity]?.plural || activeEntity
-    : PAGE_META[route.page] || 'System Control';
+    : PAGE_META[route.page] || 'System Console';
 
   const page = (() => {
     if (route.page === 'entity' && activeEntity) return <EntityPage key={activeEntity} name={activeEntity} meta={meta!} session={session} />;
@@ -208,7 +208,7 @@ export default function App() {
             <div className="brand">
               <div className="brand-mark"><Icon name="PhoneCall" size={17} /></div>
               <div className="brand-text">
-                <div className="brand-title">{meta?.app.name || 'System Control'}</div>
+                <div className="brand-title">{meta?.app.name || 'System Console'}</div>
                 <div className="brand-sub">v{meta?.app.version} · no PHP</div>
               </div>
             </div>
