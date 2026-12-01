@@ -5,7 +5,7 @@
 # Restart act on them and Build stays off. Change the names and it installs and
 # owns its own containers instead.
 #
-#   CONSOLE_IMAGE=asterisk-console:2026-11-30-2c4efbc \
+#   CONSOLE_IMAGE=asterisk-console:2026-11-30-d40fd3e \
 #   SOURCE_COMMIT=<sha the image was built from> \
 #   docker compose up -d
 #
@@ -15,7 +15,7 @@
 
 services:
   asterisk-console:
-    image: ${CONSOLE_IMAGE:-asterisk-console:2026-11-30-2c4efbc}
+    image: ${CONSOLE_IMAGE:-asterisk-console:2026-11-30-d40fd3e}
     container_name: asterisk-console
     restart: unless-stopped
     ports:

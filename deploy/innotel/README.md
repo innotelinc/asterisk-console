@@ -120,7 +120,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-11-30-2c4efbc`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-11-30-d40fd3e`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
@@ -132,8 +132,8 @@ the record now:
 
 ```bash
 cd /root/deploy/asterisk-console
-CONSOLE_IMAGE=asterisk-console:2026-11-30-2c4efbc \
-SOURCE_COMMIT=2c4efbc00168e40cafdef3e723afddf5f2ddf754 \
+CONSOLE_IMAGE=asterisk-console:2026-11-30-d40fd3e \
+SOURCE_COMMIT=d40fd3e38a9b064d4267bf6f12b4d3b4380c735b \
 docker compose up -d
 ```
 
@@ -337,9 +337,8 @@ it is what stops a red commit reaching a tag.
 The running build identifies itself. After the 2026-12-01 update `/api/health` answered
 `{"ok":true,...,"bundle":"index-RdDoBCHm.js","commit":"53b810642689..."}`, which is how
 the container is checked against the commit it is supposed to carry. It was then rebuilt
-from `main` as `asterisk-console:2026-11-30-2c4efbc`, so `commit` names `main` itself;
-the two commits in between change only this README and the compose default, so the
-served bundle is the same `index-RdDoBCHm.js`.
+from `main` as `asterisk-console:2026-11-30-d40fd3e`, which carries the engine split and
+the System Console rename; the bundle moved to `index-DetvHDrx.js` with the rename.
 
 ### Rolling back
 
