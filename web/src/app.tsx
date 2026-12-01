@@ -11,6 +11,7 @@ import ToolsPage from './pages/tools';
 import { SettingsPage, TokensPage, AuditPage, SystemPage, ModulesPage } from './pages/admin';
 import EnginesPage from './pages/engines';
 import AdaptersPage from './pages/adapters';
+import FaxPage from './pages/fax';
 
 /* ------------------------------------------------------------------ routes */
 type Route = { page: string; entity?: string };
@@ -31,6 +32,7 @@ const PAGE_META: Record<string, string> = {
   audit: 'Audit Log',
   system: 'System Status',
   adapters: 'Adapters',
+  fax: 'Fax',
   asterisk: 'Asterisk status',
   cantus: 'Cantus status',
   tokens: 'API Tokens',
@@ -192,6 +194,7 @@ export default function App() {
       case 'audit': return <AuditPage />;
       case 'system': return <SystemPage meta={meta!} />;
       case 'adapters': return <AdaptersPage navigate={navigate} />;
+      case 'fax': return <FaxPage session={session} />;
       case 'asterisk':
       case 'cantus': return <EnginesPage meta={meta!} focus={route.page as 'asterisk' | 'cantus'} />;
       case 'modules': return <ModulesPage meta={meta!} navigate={navigate} />;

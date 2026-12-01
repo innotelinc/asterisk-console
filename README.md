@@ -256,6 +256,18 @@ script posted it, and the inbox row's stored document hashed identically to the 
 - **Fax → Fax inbox** is the system of record. The row is written *before* delivery is attempted, so
   a webhook that is down or a relay that is misconfigured costs a delivery, never the fax.
 - **Deliver again** retries a failed row once the destination or relay is fixed.
+
+**Sending is here too.** Fax → **Send a fax** composes a cover sheet from the number, recipient,
+subject and message, renders it with the document engine ported from Telno Faxline
+(`server/fax-doc.js`, dependency-free SVG/PDF), and stores the PDF with the row before anything
+is transmitted. The row goes into the same `faxes` table with `direction = 'outbound'`, so the
+outbox and the inbox are one history.
+
+A gateway is optional. With `fax_send_url` set the PDF is POSTed there (`fax_send_token` becomes a
+bearer token) and the answer decides `delivered` or `failed`; with it empty the fax is recorded and
+reported as *simulated*, never quietly marked sent. `fax_from_number` names the sender, and empty
+means the first DID that takes fax. The outbox offers the stored PDF for download and, on a failed
+row, sending it again.
 - The receiver posts what Asterisk produced:
 
 ```bash
@@ -439,6 +451,8 @@ the `cdr_manager` records Asterisk emits at hangup. The UI was not clicked throu
   finalizes twice is stored once with its final duration.
 - FreePBX `.conf` imports, commercial modules (endpoint manager, fax pro, etc.) and PHP hook
   modules are out of scope by design.
-- Outbound fax is not part of this build. Receiving, per-number routing, the inbox and webhook
-  delivery are; Faxline's composer and PDF document engine were not ported.
+- Outbound fax renders a cover sheet, not attachments: Faxline's composer and PDF writer are
+  ported, but its PDF writes an attached image as a labelled placeholder rather than embedding the
+  bytes, so uploading a document to transmit is still missing. Receiving, per-number routing, the
+  inbox, webhook delivery, sending to a gateway URL, the outbox and resend are all here.
 - Email delivery for received faxes is not implemented: there is no SMTP client in this build.

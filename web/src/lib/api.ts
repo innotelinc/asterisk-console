@@ -123,6 +123,27 @@ export type AdapterPanels = {
 /** One thing the switch needs before a real fax will arrive, asked of the switch. */
 export type FaxCheck = { id: string; label: string; status: 'ok' | 'fail' | 'unknown'; detail: string };
 export type FaxPreflight = { ok: boolean; consoleUrl: string; checks: FaxCheck[] };
+/** One fax row: the inbox and the outbox are the same table, split on direction. */
+export type FaxRow = {
+  id: number;
+  direction: 'inbound' | 'outbound';
+  did: string;
+  from_number: string;
+  to_number: string | null;
+  subject: string;
+  note: string | null;
+  pages: number;
+  status: 'pending' | 'delivered' | 'failed';
+  destination: string;
+  delivery: string;
+  created_at: string;
+};
+export type FaxSendResult = {
+  fax: FaxRow;
+  provider: string;
+  outcome: { status: string; detail: string; destination: string };
+};
+export type FaxList = { provider: { id: string; label: string; live: boolean }; items: FaxRow[] };
 /** The paste-on-the-host install for a version, when the console has no socket. */
 export type EngineCommand = { version: string; command: string; compose: string };
 /** Whether Asterisk was told to re-read its music-on-hold classes, and why not. */
@@ -248,6 +269,13 @@ export const api = {
   engineState: () => request<EngineState>('/api/setup/engine'),
   adapters: () => request<AdapterPanels>('/api/adapters'),
   faxPreflight: () => request<FaxPreflight>('/api/fax/preflight'),
+  // Outbound fax: the same history as the inbox, split on direction.
+  faxList: (direction: 'inbound' | 'outbound') =>
+    request<FaxList>(`/api/fax/list?direction=${direction}`),
+  faxSend: (body: { to: string; from?: string; recipient_name?: string; subject?: string; note?: string }) =>
+    request<FaxSendResult>('/api/fax/send', { method: 'POST', body }),
+  faxResend: (id: number) =>
+    request<FaxSendResult>(`/api/fax/${id}/resend`, { method: 'POST' }),
   // Power the container the installer made, without pulling or recreating it.
   // The engine matters: Asterisk and Cantus have separate containers.
   startEngine: (engine: EngineChoice = 'asterisk') =>

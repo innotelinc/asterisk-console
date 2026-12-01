@@ -27,6 +27,7 @@ import {
   reloadMusicOnHold, testAmiConnection
 } from './asterisk.js';
 import { recordInboundFax, deliverFax } from './fax.js';
+import { sendOutboundFax, resendOutboundFax, faxProvider } from './fax-send.js';
 import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
 import { buildAdapterPanels, normaliseMac } from './adapters.js';
 import { buildProvisioningFile, macFromFilename } from './provisioning.js';
@@ -981,6 +982,74 @@ app.post('/api/fax/:id/deliver', requireRole('operator'), async (req, res, next)
   } catch (err) {
     next(err);
   }
+});
+
+// Outbound fax shares the table with the inbox: `direction` decides which list a
+// row belongs to, so sending and receiving are one history. The row is written
+// before the gateway is called, so a gateway that is down costs a delivery, not
+// the fax.
+app.get('/api/fax/list', requireRole('operator'), (req, res) => {
+  const direction = req.query.direction === 'outbound' ? 'outbound' : 'inbound';
+  const items = getDb()
+    .prepare(
+      `SELECT id, direction, did, from_number, to_number, subject, note, pages, status, destination, delivery, created_at
+       FROM faxes WHERE direction = ? ORDER BY id DESC LIMIT 100`
+    )
+    .all(direction);
+  res.json({ provider: faxProvider(), items });
+});
+
+app.post('/api/fax/send', requireRole('operator'), async (req, res, next) => {
+  try {
+    const result = await sendOutboundFax({
+      to: req.body?.to,
+      from: req.body?.from || '',
+      recipientName: req.body?.recipient_name || '',
+      subject: req.body?.subject || '',
+      note: req.body?.note || ''
+    });
+    audit({
+      actor: req.session.username,
+      action: 'fax_sent',
+      entity: 'faxes',
+      entityId: result.fax.id,
+      detail: JSON.stringify({ provider: result.provider, ...result.outcome }),
+      ip: req.ip
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+app.post('/api/fax/:id/resend', requireRole('operator'), async (req, res, next) => {
+  try {
+    const result = await resendOutboundFax(Number(req.params.id));
+    audit({
+      actor: req.session.username,
+      action: 'fax_resent',
+      entity: 'faxes',
+      entityId: result.fax.id,
+      detail: JSON.stringify({ provider: result.provider, ...result.outcome }),
+      ip: req.ip
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+app.get('/api/fax/:id/document', requireRole('operator'), (req, res) => {
+  const row = getDb().prepare('SELECT subject, document FROM faxes WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'No such fax' });
+  const bytes = Buffer.from(String(row.document || ''), 'base64');
+  if (!bytes.length) return res.status(404).json({ error: 'That fax has no stored document' });
+  const pdf = bytes.slice(0, 4).toString('latin1') === '%PDF';
+  res.set('content-type', pdf ? 'application/pdf' : 'image/tiff');
+  res.set('content-disposition', `attachment; filename="fax-${Number(req.params.id)}.${pdf ? 'pdf' : 'tif'}"`);
+  res.send(bytes);
 });
 
 // ---------------------------------------------------------------------------

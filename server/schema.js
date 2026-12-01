@@ -37,6 +37,7 @@ export const NAV_GROUPS = [
     id: 'fax',
     label: 'Fax',
     items: [
+      { key: 'fax', label: 'Send a fax', icon: 'Send' },
       { entity: 'faxes', label: 'Fax inbox', icon: 'ScrollText' },
       { entity: 'dids', label: 'Fax numbers', icon: 'Hash' }
     ]
@@ -220,8 +221,10 @@ export const ENTITIES = {
       { key: 'direction', label: 'Direction', type: 'select', options: [['inbound', 'Inbound'], ['outbound', 'Outbound']], default: 'inbound', list: true },
       { key: 'did', label: 'Number', type: 'text', list: true },
       { key: 'from_number', label: 'From', type: 'text', list: true },
+      { key: 'to_number', label: 'To', type: 'text', list: true },
       { key: 'pages', label: 'Pages', type: 'number', default: 1 },
       { key: 'subject', label: 'Subject', type: 'text' },
+      { key: 'note', label: 'Cover message', type: 'text' },
       { key: 'status', label: 'Status', type: 'select', options: [['pending', 'Pending'], ['delivered', 'Delivered'], ['failed', 'Failed']], default: 'pending', list: true },
       { key: 'destination', label: 'Destination', type: 'text', list: true },
       { key: 'delivery', label: 'Delivery detail', type: 'text' },
@@ -718,7 +721,10 @@ export const SETTINGS_GROUPS = [
     items: [
       { key: 'fax_inbound_token', label: 'Inbound token', type: 'password', default: '', help: 'What the fax receiver presents as x-fax-token on POST /api/fax/inbound. Required: without it the endpoint refuses every request.' },
       { key: 'fax_webhook_secret', label: 'Webhook signing secret', type: 'password', default: '', help: 'When set, deliveries carry sha256=<hmac> in x-fax-signature.' },
-      { key: 'fax_console_url', label: 'Console URL for the switch', type: 'text', default: '', help: 'Where the switch posts received faxes, e.g. http://192.168.1.53:8080. Empty means http://127.0.0.1:8080, which only works when the console and Asterisk share a host.' }
+      { key: 'fax_console_url', label: 'Console URL for the switch', type: 'text', default: '', help: 'Where the switch posts received faxes, e.g. http://192.168.1.53:8080. Empty means http://127.0.0.1:8080, which only works when the console and Asterisk share a host.' },
+      { key: 'fax_from_number', label: 'Outbound sender number', type: 'text', default: '', help: 'The number an outbound fax goes out as. Empty uses the first DID that takes fax.' },
+      { key: 'fax_send_url', label: 'Gateway URL for sending', type: 'text', default: '', help: 'The console POSTs the rendered PDF here. Empty keeps sending in the simulator, which records the fax without transmitting it.' },
+      { key: 'fax_send_token', label: 'Gateway token', type: 'password', default: '', help: 'Sent as Authorization: Bearer when a gateway URL is set.' }
     ]
   },
   {
