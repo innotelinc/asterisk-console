@@ -659,7 +659,7 @@ export const SETTINGS_GROUPS = [
   {
     group: 'General',
     items: [
-      { key: 'pbx_name', label: 'System name', type: 'text', default: 'Asterisk Console' },
+      { key: 'pbx_name', label: 'System name', type: 'text', default: 'System Control' },
       { key: 'pbx_language', label: 'Default language', type: 'select', options: [['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German']], default: 'en' },
       { key: 'pbx_timezone', label: 'Timezone', type: 'text', default: 'UTC' },
       { key: 'record_all_calls', label: 'Record all calls', type: 'toggle', default: false }

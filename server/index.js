@@ -235,7 +235,7 @@ async function publicMeta() {
   }
   return {
     app: {
-      name: getSetting('pbx_name', 'Asterisk Console'),
+      name: getSetting('pbx_name', 'System Control'),
       version: SCHEMA_VERSION,
       asteriskConfigDir: getSetting('ast_config_dir', '/etc/asterisk'),
       amiConfigured: amiConfigured(),
@@ -1636,9 +1636,9 @@ if (existsSync(WEB_DIST)) {
 } else {
   app.get('/', (req, res) => {
     res.status(503).send(
-      '<!doctype html><meta charset="utf-8"><title>Asterisk Console</title>' +
+      '<!doctype html><meta charset="utf-8"><title>System Control</title>' +
       '<body style="font-family:system-ui;padding:2rem;background:#0f172a;color:#e2e8f0">' +
-      '<h1>Asterisk Console API is running</h1>' +
+      '<h1>System Control API is running</h1>' +
       '<p>The web interface has not been built yet. Run <code>npm run build</code>, or use the Docker image.</p></body>'
     );
   });
@@ -1735,7 +1735,7 @@ try {
 
 const server = app.listen(PORT, HOST, () => {
   const mode = adminExists() ? 'ready' : 'awaiting first-run setup';
-  console.log(`Asterisk Console v${SCHEMA_VERSION} listening on http://${HOST}:${PORT} (${mode})`);
+  console.log(`System Control v${SCHEMA_VERSION} listening on http://${HOST}:${PORT} (${mode})`);
   console.log(`[auth] client address trust: ${TRUST_PROXY_MODE}`);
 });
 
