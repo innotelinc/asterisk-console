@@ -120,7 +120,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-11-30-53b8106`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-11-30-2c4efbc`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
@@ -132,8 +132,8 @@ the record now:
 
 ```bash
 cd /root/deploy/asterisk-console
-CONSOLE_IMAGE=asterisk-console:2026-11-30-53b8106 \
-SOURCE_COMMIT=53b810642689bd4bcca1981ef8c9fef5b42b1bbc \
+CONSOLE_IMAGE=asterisk-console:2026-11-30-2c4efbc \
+SOURCE_COMMIT=2c4efbc00168e40cafdef3e723afddf5f2ddf754 \
 docker compose up -d
 ```
 
@@ -149,11 +149,16 @@ Switching from the `docker run` container needed `docker rm -f asterisk-console`
 once: compose refuses to adopt a container it did not create, and a port mapping
 rules out running both. The data lives in the volume, so nothing was lost.
 
-The engine is not started by hand either: `telno` is the `telno` service in
-`/opt/telno-deploy/docker-compose.53.yml` (host networking, three volumes,
-`restart: unless-stopped`). The console powers that container **by name**
+The engine is not started by hand either: it is the `telno-engine` service in
+`/opt/telno-deploy/docker-compose.53.yml` (host networking, the `telno-asterisk`
+and `telno-spool` volumes, `restart: unless-stopped`). A redeploy on 2026-12-01
+split that file in two: `telno` runs the app on `:8080`, and `telno-engine` runs
+Asterisk, which is the process listening on AMI `:5038`. That is what
+`ENGINE_CONTAINER` names, and the console powers it **by name**
 (`docker start|stop|restart`), not through compose, which is what lets it act on a
-container it did not create.
+container it did not create. The split left the old value `telno` in the console's
+`.env`, so the engine card was reporting the app container until the rebuild that
+day set it to `telno-engine`.
 
 The file's `restart: unless-stopped` is overridden on this host within ten
 minutes, by design. `stagger-policy.timer` runs `/root/i3-stagger-policy.sh`
@@ -179,6 +184,17 @@ telno is covered by that ordering: `/root/i3-stagger-start.sh` walks
 `docker ps -a`, data stores first, skipping only names listed in
 `/etc/stagger-skip`, so after a host reboot it is started serially like the rest.
 `restart: no` plus the staggered starter is the intended state here, not a fault.
+
+So telno takes no exception (decided 2026-12-01): it is deliberately *not* in
+`/etc/stagger-skip` — that file means "leave this stopped", which would keep the
+switch down after a reboot — and both `telno` and the `telno-engine` container
+from that day's redeploy are reset like everything else.
+
+The reset is now guarded instead of blanket-edged: `/root/i3-stagger-policy.sh`
+reads `/etc/stagger-policy-keep` (one container name per line, `#` comments, the
+file absent by default) and leaves a name listed there at whatever policy it has,
+logging `<name>: kept at <policy>` rather than changing it. That file is how to
+exempt a container, so the blanket reset never has to be hand-edited away.
 
 `ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
 container makes the console **report and power** it and turns **Build off** for that
@@ -320,7 +336,10 @@ it is what stops a red commit reaching a tag.
 
 The running build identifies itself. After the 2026-12-01 update `/api/health` answered
 `{"ok":true,...,"bundle":"index-RdDoBCHm.js","commit":"53b810642689..."}`, which is how
-the container is checked against the commit it is supposed to carry.
+the container is checked against the commit it is supposed to carry. It was then rebuilt
+from `main` as `asterisk-console:2026-11-30-2c4efbc`, so `commit` names `main` itself;
+the two commits in between change only this README and the compose default, so the
+served bundle is the same `index-RdDoBCHm.js`.
 
 ### Rolling back
 
