@@ -236,7 +236,7 @@ async function publicMeta() {
   }
   return {
     app: {
-      name: getSetting('pbx_name', 'System Control'),
+      name: getSetting('pbx_name', 'System Console'),
       version: SCHEMA_VERSION,
       asteriskConfigDir: getSetting('ast_config_dir', '/etc/asterisk'),
       amiConfigured: amiConfigured(),
