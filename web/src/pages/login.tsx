@@ -73,7 +73,7 @@ export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup:
         <div className="auth-card">
           <div className="row" style={{ marginBottom: 18 }}>
             <div className="brand-mark"><Icon name="PhoneCall" size={17} /></div>
-            <strong style={{ fontSize: 14 }}>Asterisk Console</strong>
+            <strong style={{ fontSize: 14 }}>System Console</strong>
           </div>
           <h2>{mode === 'setup' ? 'Create your administrator' : 'Sign in'}</h2>
           <p className="sub">

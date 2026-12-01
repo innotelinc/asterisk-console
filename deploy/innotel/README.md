@@ -43,7 +43,7 @@ above `location /` and that `auth_request off;` is present.
 Then reload the Termix page with the cache disabled (or bump the plugin's `?v=`),
 since a failed asset is likely cached by the service worker.
 
-## pbx.innotel.site — Asterisk Console, no login proxy
+## pbx.innotel.site — System Console, no login proxy
 
 Reachable, healthy, and **not** this machine's instance:
 
@@ -651,7 +651,7 @@ switch state in the volume to lose or restore.
 
 `deploy/ios/` ships the console itself. The web build is compiled into the app
 (`web/dist` becomes `App.app/public`) and the app (`us.innotel.console`, shown as
-**Asterisk Console**) calls the deployment's API at the origin baked in at build
+**System Console**) calls the deployment's API at the origin baked in at build
 time. There is no `server.url`, so it is an app with its own screens rather than
 a `WKWebView` pointed at a website, which is what App Review rejects under 4.2.
 `.github/workflows/ios-testflight.yml` builds and uploads it on a `macos-26`

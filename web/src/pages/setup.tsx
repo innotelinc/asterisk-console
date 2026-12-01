@@ -462,7 +462,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<SetupState | null>(null);
   const [values, setValues] = useState<Values>({
-    pbx_name: 'Asterisk Console',
+    pbx_name: 'System Console',
     pbx_timezone: 'UTC',
     pbx_language: 'en',
     ami_host: '',
@@ -515,7 +515,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
         setValues((current) => ({
           ...current,
           ...s.settings,
-          pbx_name: s.settings.pbx_name || 'Asterisk Console',
+          pbx_name: s.settings.pbx_name || 'System Console',
           pbx_timezone: s.settings.pbx_timezone || 'UTC',
           ami_port: s.settings.ami_port || '5038',
           ast_config_dir: s.settings.ast_config_dir || '/etc/asterisk'
@@ -645,7 +645,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
         <div className="row" style={{ marginBottom: 18 }}>
           <div className="brand-mark"><Icon name="PhoneCall" size={17} /></div>
           <div className="grow">
-            <strong style={{ fontSize: 14 }}>Asterisk Console</strong>
+            <strong style={{ fontSize: 14 }}>System Console</strong>
             <div className="tiny muted">{state?.completed ? 'Re-running setup' : 'First-run setup'}</div>
           </div>
           <button className="btn" type="button" onClick={onSkip}>Skip for now</button>
@@ -698,7 +698,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
                     className="input"
                     value={values.pbx_name}
                     onChange={(e) => set({ pbx_name: e.target.value })}
-                    placeholder="Asterisk Console"
+                    placeholder="System Console"
                     autoFocus
                   />
                 </Field>

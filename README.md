@@ -1,4 +1,4 @@
-# Asterisk Console
+# System Console
 
 A modern, all-in-one administration console for Asterisk — a clean-room reconstruction of the
 FreePBX 17 admin UI, with **no PHP**, no module marketplace, and no external services. It ships as a

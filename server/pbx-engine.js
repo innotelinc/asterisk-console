@@ -293,7 +293,7 @@ function writeManager({ amiUser, amiSecret }) {
   // AMI is reachable only from private ranges: the console joins the container
   // network, so no public interface ever needs to answer on 5038.
   const manager = [
-    '; Written by Asterisk Console — the AMI account the console signs in with.',
+    '; Written by System Console — the AMI account the console signs in with.',
     '[general]',
     'enabled = yes',
     'port = 5038',
@@ -322,7 +322,7 @@ function writeBaseConfig({ amiUser, amiSecret, sipPort, rtpStart, rtpEnd, extern
   mkdirSync(join(engineDir(), 'log'), { recursive: true });
 
   const rtp = [
-    '; Written by Asterisk Console — keep the range in step with the published ports.',
+    '; Written by System Console — keep the range in step with the published ports.',
     '[general]',
     `rtpstart = ${rtpStart}`,
     `rtpend = ${rtpEnd}`,
@@ -330,7 +330,7 @@ function writeBaseConfig({ amiUser, amiSecret, sipPort, rtpStart, rtpEnd, extern
   ].join('\n');
 
   const pjsip = [
-    '; Written by Asterisk Console — replaced when you apply generated configuration.',
+    '; Written by System Console — replaced when you apply generated configuration.',
     '[transport-udp]',
     'type = transport',
     'protocol = udp',
@@ -346,7 +346,7 @@ function writeBaseConfig({ amiUser, amiSecret, sipPort, rtpStart, rtpEnd, extern
   ].join('\n');
 
   const extensions = [
-    '; Written by Asterisk Console — apply generated configuration to replace this.',
+    '; Written by System Console — apply generated configuration to replace this.',
     '[general]',
     'static = yes',
     'writeprotect = no',
@@ -783,7 +783,7 @@ export function engineCompose(version) {
   const chosen = engineVersion(version) || ENGINE_VERSIONS[0];
   const cfg = settingsForEngine();
   return [
-    '# Asterisk installed by Asterisk Console — pick the version you want, then:',
+    '# Asterisk installed by System Console — pick the version you want, then:',
     '#   PBX_DIR=<host path of this console\'s pbx directory> docker compose -f asterisk-compose.yml up -d',
     'services:',
     '  asterisk:',
@@ -1285,7 +1285,7 @@ export function cantusCommand() {
 export function cantusCompose() {
   const port = cantusPort();
   return [
-    '# Cantus installed by Asterisk Console.',
+    '# Cantus installed by System Console.',
     'services:',
     '  relay:',
     `    image: ${cantusImage()}`,
