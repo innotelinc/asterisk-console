@@ -108,6 +108,28 @@ and terminal get to re-read an argument first and `ps` can see it. The command a
 verifies the hash it writes and exits 1, restoring the previous one, if the bytes
 it was handed do not produce a hash that accepts them.
 
+### system.innotel.site — the same console under its own name (2026-12-01)
+
+`https://system.innotel.site` serves the same container as `pbx.innotel.site`:
+NPM `proxy_host` row **457** forwards `192.168.1.53:8082`, reusing the
+`*.innotel.site` certificate (`npm-186`, the one row 410 uses), with the vhost at
+`/data/nginx/proxy_host/457.conf`. The row was cloned from 410 so the two names
+are one install; `pbx` stays because old links and the iOS build's default origin
+name it.
+
+When adding a row by hand the vhost file has to be named after the **new row's
+id**. Writing it under another id replaces that site's configuration: on
+2026-12-01 the console's vhost was first written as `456.conf`, which is
+`*.genie.innotel.us`, and the site was down until 456 was rewritten for
+`192.168.1.21:3400` with `npm-70` and the console moved to `457.conf`.
+
+`faxline.innotel.site` is **not** deployed and has no vhost. Fax lives inside
+this console now (Send a fax, outbox, inbox, receipt at `/api/fax/inbound`). The
+name still resolves because `innotel.site` carries a `*.innotel.site` wildcard in
+Technitium (the zone file is Technitium's own format, not a text zone), and the
+edge answers it with nothing. Removing the name itself is a wildcard exception in
+that zone, not a per-host record.
+
 ## The console runs on i3, beside the switch (2026-11-30)
 
 `pbx.innotel.site` is served by a console container on **i3 (`192.168.1.53`)**, not by
