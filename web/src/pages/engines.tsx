@@ -90,6 +90,9 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
   // reach it, but Build would replace something this console did not install.
   const adopted = focus === 'asterisk' ? Boolean(state?.adopted) : Boolean(state?.cantus.adopted);
   const { engine } = meta.app;
+  // meta is read once when the app loads; the detail line moves with the
+  // container, so prefer the state this page polls and fall back to meta's copy.
+  const detail = state?.detail || engine.detail;
 
   if (loading) {
     return <div className="muted" style={{ padding: 24 }}><span className="spinner" /> Reading engine state…</div>;
@@ -138,7 +141,7 @@ export default function EnginesPage({ meta, focus }: { meta: Meta; focus: 'aster
             <span className={`dot ${up(focus) ? 'ok pulse' : 'bad'}`} />
             <strong>{up(focus) ? `${focus === 'asterisk' ? 'Asterisk' : 'Cantus'} is running` : `${focus === 'asterisk' ? 'Asterisk' : 'Cantus'} is not running`}</strong>
           </div>
-          {engine.detail && <p className="tiny muted">{engine.detail}</p>}
+          {detail && <p className="tiny muted">{detail}</p>}
           {rows.map(([label, value]) => (
             <div key={String(label)} className="row" style={{ justifyContent: 'space-between', gap: 16, padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
               <span className="muted tiny">{label}</span>
