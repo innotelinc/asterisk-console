@@ -275,6 +275,14 @@ stored `pbx_name` set to `System Control`. That app does not serve
 `pbx.innotel.site` — the i3 container above does — so the redeploy is a kept-in-step
 copy, not the live console.
 
+**Decision (2026-12-01): app 38 stays configured, its container is stopped.**
+Two healthy copies of one console on two hosts means two things to patch, and
+only one of them answers anything public: `pbx.innotel.site` points at i3, and
+the i3 container is the one that reaches `telno` / `telno-engine` through the
+Docker socket. Keeping the app defined in Coolify is the rollback — a redeploy
+from its UI brings the old runner back — but leaving its container running only
+lets it drift further from the live build. Stopped, not deleted:
+
 All four buttons were driven from the running page on 2026-12-01, signed in as an
 admin in a real browser, not only through the API. Restart had already been
 pressed that way; Stop and Start were not. Stop answered
