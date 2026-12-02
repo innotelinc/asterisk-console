@@ -130,6 +130,44 @@ Technitium (the zone file is Technitium's own format, not a text zone), and the
 edge answers it with nothing. Removing the name itself is a wildcard exception in
 that zone, not a per-host record.
 
+### console.telno.services — the console's own name (2026-12-02)
+
+`https://console.telno.services` is this console. NPM `proxy_host` row **445**
+forwarded `192.168.1.52:9000` — the Telno launcher page ("Telno — one console",
+five apps in iframes) — behind oauth2-proxy; it now forwards `192.168.1.53:8082`
+with no gate of its own. The console's own sign-in is the gate, as on `pbx` and
+`system.innotel.site`. Nothing else about the row moved: it keeps its
+certificate (`CN=console.telno.services`, valid to 2027-02-28) and `ssl_forced`.
+
+The gate was `advanced_config` on that row, so it was cleared to empty rather
+than edited — the `auth_request` block, its `location /oauth2/` passthroughs and
+`error_page 401 = /oauth2/sign_in` all lived there, and a stock vhost is what the
+console wants. The row as it was is saved root-only on the edge as
+`/root/npm-445-before-console-20261202T044716Z.json`; rolling back is a `PUT` of
+that body to `/api/nginx/proxy-hosts/445`.
+
+Verify from anywhere — page and health 200, a protected API 401, and health
+names the commit that answered:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://console.telno.services/
+curl -s https://console.telno.services/api/health
+curl -s -o /dev/null -w '%{http_code}\n' https://console.telno.services/api/adapters
+```
+
+The launcher did not move host: it still answers on `192.168.1.52:9000` on the
+LAN, and each app it lists keeps its own `*.console.telno.services` name
+(`estate`, `platform`, `directory`, `christ`). Those rows still carry their
+oauth2 gate, and that upstream (`192.168.1.55:14018`) was refusing connections
+when this changed — so they answer 500. That is unrelated to row 445 and was
+true before the repoint.
+
+The build that answers there is `asterisk-console:2026-12-02-8d40d36` from commit
+`8d40d36`, which carries the TELNO retheme (near-black surfaces, violet accent,
+TELNO wordmark on the shell and the sign-in screen) and the platform-link files
+that had been running on i3 without ever being committed. The bundle moved to
+`index-CbOK-LVA.js`; `/api/health` reports both.
+
 ## The console runs on i3, beside the switch (2026-11-30)
 
 `pbx.innotel.site` is served by a console container on **i3 (`192.168.1.53`)**, not by

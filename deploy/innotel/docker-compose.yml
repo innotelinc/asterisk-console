@@ -5,7 +5,7 @@
 # Restart act on them and Build stays off. Change the names and it installs and
 # owns its own containers instead.
 #
-#   CONSOLE_IMAGE=asterisk-console:2026-11-30-7426f49 \
+#   CONSOLE_IMAGE=asterisk-console:2026-12-02-8d40d36 \
 #   SOURCE_COMMIT=<sha the image was built from> \
 #   docker compose up -d
 #
@@ -15,12 +15,13 @@
 
 services:
   asterisk-console:
-    image: ${CONSOLE_IMAGE:-asterisk-console:2026-11-30-7426f49}
+    image: ${CONSOLE_IMAGE:-asterisk-console:2026-12-02-8d40d36}
     container_name: asterisk-console
     restart: unless-stopped
     ports:
-      # 8082 is what NPM proxy_host row 410 forwards to. 8080 on the host is the
-      # publish port of the telno engine.
+      # 8082 is what NPM proxy_host rows 410 (pbx), 445 (console) and 462
+      # (system.telno.services) forward to. 8080 on the host is the publish port
+      # of the telno engine.
       - "${CONSOLE_PORT:-8082}:8080"
     group_add:
       # The host's docker group, so the image's uid 1000 can read the socket.
@@ -29,6 +30,11 @@ services:
     environment:
       # Adoption: report and power these containers, never recreate them.
       ENGINE_CONTAINER: ${ENGINE_CONTAINER:-telno-engine}
+      # The platform link: extensions and trunks are the platform's rows, read
+      # from and written through it. Empty leaves the console self-contained.
+      PLATFORM_URL: ${PLATFORM_URL:-}
+      PLATFORM_EMAIL: ${PLATFORM_EMAIL:-}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:-}
       CANTUS_RELAY_CONTAINER: ${CANTUS_RELAY_CONTAINER:-cantus-relay}
       CANTUS_NODE_CONTAINER: ${CANTUS_NODE_CONTAINER:-cantus-node}
       # One hop: the NPM container on the edge sets X-Forwarded-For.
