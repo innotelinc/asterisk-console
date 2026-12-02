@@ -163,6 +163,9 @@ export const ENTITIES = {
       { key: 'ring_time', label: 'Ring time (s)', type: 'number', default: 20 },
       { key: 'outbound_cid', label: 'Outbound caller ID number', type: 'text' },
       { key: 'enabled', label: 'Enabled', type: 'toggle', default: true, list: true },
+      // Live state, not a setting: the platform reads it from the switch and the
+      // mirror refreshes it every thirty seconds. A form post cannot move it.
+      { key: 'registered', label: 'Registered', type: 'text', list: true, width: 150, readonly: true },
       { key: 'notes', label: 'Notes', type: 'textarea' }
     ]
   },

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiUrl, ApiError, type Meta, type Session } from './lib/api';
 import { Icon, ToastProvider, useToast } from './lib/ui';
+import { BrandMark } from './lib/brand';
 import { LiveCtx, type Tick } from './lib/live';
 import LoginPage from './pages/login';
 import SetupPage from './pages/setup';
@@ -141,7 +142,7 @@ export default function App() {
     return (
       <div className="loading-screen">
         <div className="brand-mark" style={{ width: 40, height: 40 }}>
-          <Icon name="PhoneCall" size={20} />
+          <BrandMark size={22} />
         </div>
         <span className="spinner" />
       </div>
@@ -180,7 +181,7 @@ export default function App() {
   const activeEntity = route.page === 'entity' ? route.entity : undefined;
   const navLabel = activeEntity
     ? meta?.entities[activeEntity]?.plural || activeEntity
-    : PAGE_META[route.page] || 'System Console';
+    : PAGE_META[route.page] || 'TELNO System Console';
 
   const page = (() => {
     if (route.page === 'entity' && activeEntity) return <EntityPage key={activeEntity} name={activeEntity} meta={meta!} session={session} />;
@@ -209,10 +210,10 @@ export default function App() {
           {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
           <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
             <div className="brand">
-              <div className="brand-mark"><Icon name="PhoneCall" size={17} /></div>
+              <div className="brand-mark"><BrandMark size={18} /></div>
               <div className="brand-text">
-                <div className="brand-title">{meta?.app.name || 'System Console'}</div>
-                <div className="brand-sub">v{meta?.app.version} · no PHP</div>
+                <div className="brand-title">TELNO</div>
+                <div className="brand-sub">system console · v{meta?.app.version}</div>
               </div>
             </div>
             <nav className="nav" aria-label="Modules">

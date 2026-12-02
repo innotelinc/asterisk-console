@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "System Console — a modern, all-in-one replacement for the FreePBX admin GUI. No PHP.",
+  "description": "TELNO SYSTEM Console — the switch, its lines and its records in one place. No PHP.",
   "engines": {
     "node": ">=22.5"
   },

@@ -32,6 +32,7 @@ import { faxPreflight, resolveFaxProbe } from './fax-preflight.js';
 import { buildAdapterPanels, normaliseMac } from './adapters.js';
 import { buildProvisioningFile, macFromFilename } from './provisioning.js';
 import { setupSettingUpdates } from './setup.js';
+import { platformManaged, mirror, handleEntityWrite, applyOnPlatform, startPlatformMirror } from './platform-link.js';
 import {
   CARRIER_PRESETS, applyCarrierPlan, buildCarrierPlan, carrierSettings, forgetCarrierSecret,
   saveCarrierSettings
@@ -601,6 +602,8 @@ app.get('/api/entities/:entity', (req, res) => {
 function prepareBody(entity, body, { creating = false } = {}) {
   const values = {};
   for (const field of entity.fields) {
+    // Read-only fields describe the world; a form post does not get to set them.
+    if (field.readonly) continue;
     const supplied = body[field.key] !== undefined;
     if (supplied) {
       const coerced = coerce(field, body[field.key]);
@@ -621,10 +624,46 @@ function prepareBody(entity, body, { creating = false } = {}) {
   return values;
 }
 
-app.post('/api/entities/:entity', requireRole('operator'), (req, res) => {
+/**
+ * Extensions and trunks are the platform's rows, not this console's.
+ *
+ * The platform commits the change and regenerates the switch from it, so the
+ * edit survives a reboot and the two screens keep the same list. This console
+ * then answers with the row the platform holds, never with what it hoped for.
+ */
+const PLATFORM_OWNED = new Set(['extensions', 'trunks']);
+
+async function platformWrite(req, res, { name, action, id = 0 }) {
+  if (!platformManaged() || !PLATFORM_OWNED.has(name)) return false;
+  try {
+    const result = await handleEntityWrite({ name, action, id, body: req.body || {} });
+    audit({
+      actor: req.session.username,
+      action: `${action}_via_platform`,
+      entity: name,
+      entityId: Number(id) || undefined,
+      ip: req.ip,
+    });
+    if (action === 'delete') {
+      res.json({ ok: true, viaPlatform: true });
+      return true;
+    }
+    res.status(action === 'create' ? 201 : 200).json({
+      row: result.row ? redact(name, result.row, req.session) : null,
+      viaPlatform: true,
+    });
+    return true;
+  } catch (err) {
+    res.status(err.status || 502).json({ error: err.message });
+    return true;
+  }
+}
+
+app.post('/api/entities/:entity', requireRole('operator'), async (req, res) => {
   const name = req.params.entity;
   const entity = entityOr404(req, res);
   if (!entity) return;
+  if (await platformWrite(req, res, { name, action: 'create' })) return;
   if (name === 'api_keys' || name === 'users') {
     if (!hasRole(req.session, 'admin')) return res.status(403).json({ error: 'Requires admin privileges' });
   }
@@ -668,10 +707,11 @@ app.post('/api/entities/:entity', requireRole('operator'), (req, res) => {
   }
 });
 
-app.put('/api/entities/:entity/:id', requireRole('operator'), (req, res) => {
+app.put('/api/entities/:entity/:id', requireRole('operator'), async (req, res) => {
   const name = req.params.entity;
   const entity = entityOr404(req, res);
   if (!entity) return;
+  if (await platformWrite(req, res, { name, action: 'update', id: req.params.id })) return;
   if (name === 'api_keys' || name === 'users') {
     if (!hasRole(req.session, 'admin')) return res.status(403).json({ error: 'Requires admin privileges' });
   }
@@ -715,8 +755,9 @@ app.delete('/api/entities/:entity/:id', requireRole('operator'), async (req, res
   const name = req.params.entity;
   if (name === 'users' && !hasRole(req.session, 'admin')) return res.status(403).json({ error: 'Requires admin privileges' });
   if (!entityOr404(req, res)) return;
-  const db = getDb();
   const id = Number(req.params.id);
+  if (await platformWrite(req, res, { name, action: 'delete', id })) return;
+  const db = getDb();
   if (name === 'users' && id === req.session.sub) {
     return res.status(400).json({ error: 'You cannot delete your own account' });
   }
@@ -1510,8 +1551,20 @@ app.get('/api/media/:kind/:file', (req, res) => sendMedia(req, res, req.params.f
 // ---------------------------------------------------------------------------
 // Config generation + dialplan test
 // ---------------------------------------------------------------------------
-app.get('/api/config', (req, res) => {
+app.get('/api/config', async (req, res) => {
   const result = generateConfigs();
+  // With a platform link the switch is the platform's to write. Applying here
+  // would overwrite its generated files with this console's own set — the exact
+  // thing that made a console change disappear on the next platform boot.
+  if (req.query.write === '1' && platformManaged()) {
+    try {
+      const applied = await applyOnPlatform();
+      audit({ actor: req.session.username, action: 'config_apply_via_platform', entity: 'config', ip: req.ip });
+      return res.json({ ...result, managedByPlatform: true, applied });
+    } catch (err) {
+      return res.status(err.status || 502).json({ error: err.message });
+    }
+  }
   if (req.query.write === '1') {
     const dir = getSetting('ast_config_dir', '/etc/asterisk');
     try {
@@ -1729,9 +1782,9 @@ if (existsSync(WEB_DIST)) {
 } else {
   app.get('/', (req, res) => {
     res.status(503).send(
-      '<!doctype html><meta charset="utf-8"><title>System Control</title>' +
-      '<body style="font-family:system-ui;padding:2rem;background:#0f172a;color:#e2e8f0">' +
-      '<h1>System Control API is running</h1>' +
+      '<!doctype html><meta charset="utf-8"><title>TELNO SYSTEM Console</title>' +
+      '<body style="font-family:system-ui;padding:2rem;background:#08080d;color:#e9e9f2">' +
+      '<h1>TELNO SYSTEM Console API is running</h1>' +
       '<p>The web interface has not been built yet. Run <code>npm run build</code>, or use the Docker image.</p></body>'
     );
   });
@@ -1828,9 +1881,13 @@ try {
 
 const server = app.listen(PORT, HOST, () => {
   const mode = adminExists() ? 'ready' : 'awaiting first-run setup';
-  console.log(`System Control v${SCHEMA_VERSION} listening on http://${HOST}:${PORT} (${mode})`);
+  console.log(`TELNO SYSTEM Console v${SCHEMA_VERSION} listening on http://${HOST}:${PORT} (${mode})`);
   console.log(`[auth] client address trust: ${TRUST_PROXY_MODE}`);
 });
+
+// The platform is the master list, so this console reads it from boot and keeps
+// reading it: a line added on either screen appears on both within 30 seconds.
+startPlatformMirror();
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {

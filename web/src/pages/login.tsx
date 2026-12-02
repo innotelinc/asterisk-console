@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../lib/api';
 import { Icon, useToast } from '../lib/ui';
+import { BrandMark } from '../lib/brand';
 
 export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup: boolean; onAuthenticated: () => void }) {
   const [mode, setMode] = useState<'login' | 'setup'>(needsSetup ? 'setup' : 'login');
@@ -42,10 +43,10 @@ export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup:
       <section className="auth-art">
         <div>
           <span className="auth-badge">
-            <Icon name="Zap" size={13} />
-            All-in-one PBX administration
+            <BrandMark size={13} />
+            TELNO SYSTEM console
           </span>
-          <h1 style={{ marginTop: 22 }}>Every PBX module. One console. No PHP.</h1>
+          <h1 style={{ marginTop: 22 }}>The switch, its lines, its records — one console.</h1>
           <p className="lede">
             Extensions, trunks, routes, queues, IVRs, time conditions and reporting — consolidated into a single
             application that generates real Asterisk configuration.
@@ -64,7 +65,7 @@ export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup:
             ))}
           </div>
         </div>
-        <div className="tiny" style={{ color: '#7fa5a1' }}>
+        <div className="tiny" style={{ color: '#9a92c4' }}>
           Ships as a single Docker container · SQLite storage · No external services
         </div>
       </section>
@@ -72,8 +73,11 @@ export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup:
       <section className="auth-form-side">
         <div className="auth-card">
           <div className="row" style={{ marginBottom: 18 }}>
-            <div className="brand-mark"><Icon name="PhoneCall" size={17} /></div>
-            <strong style={{ fontSize: 14 }}>System Console</strong>
+            <div className="brand-mark"><BrandMark size={18} /></div>
+            <div>
+              <strong style={{ fontSize: 14, letterSpacing: '0.08em' }}>TELNO</strong>
+              <div className="tiny faint" style={{ letterSpacing: '0.1em', lineHeight: 1.4 }}>SYSTEM CONSOLE</div>
+            </div>
           </div>
           <h2>{mode === 'setup' ? 'Create your administrator' : 'Sign in'}</h2>
           <p className="sub">
