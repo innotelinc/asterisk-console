@@ -192,15 +192,14 @@ repoint: they redirect to `auth.innotel.us` and answer 200 there, instead of the
 500 recorded above.
 
 The build that answers on `console.telno.services` is
-`asterisk-console:2026-12-02-c59ebfe` from commit `c59ebfe`. It carries the TELNO
+`asterisk-console:2026-12-02-8bdc953` from commit `8bdc953`. It carries the TELNO
 retheme (near-black surfaces, violet accent, TELNO wordmark on the shell and the
 sign-in screen), the platform-link files that had been running on i3 without ever
-being committed, and the fixes a browser review turned up: the light theme's
-faint text raised above 4.5:1, the settings/setup/dialplan sub-navs no longer
-painting dark text on the dark active pill (they set the colour inline over the
-sidebar's own rules), "TELNO SYSTEM console" on the sign-in badge and "1 trunks"
-on the dashboard. The bundle moved to `index-CB_j5xgQ.js`; `/api/health` reports
-both bundle and commit.
+being committed, the fixes a browser review turned up (the light theme's faint
+text raised above 4.5:1, the settings/setup/dialplan sub-navs no longer painting
+dark text on the dark active pill, "TELNO SYSTEM Console" on the sign-in badge,
+"1 trunks" on the dashboard), and the 24-hour timeline below. The bundle is
+`index-BQfOPQCR.js`; `/api/health` reports both bundle and commit.
 
 ### The hourly chart is a timeline (2026-12-02)
 
