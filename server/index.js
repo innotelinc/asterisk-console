@@ -1650,15 +1650,20 @@ function dashboardPayload(engine) {
   const totalToday = count('SELECT COUNT(*) AS c FROM cdr WHERE calldate >= ?', today);
   const missed = count("SELECT COUNT(*) AS c FROM cdr WHERE disposition IN ('NO ANSWER','BUSY','FAILED') AND calldate >= ?", today);
 
-  // A fixed 24-hour frame, oldest first and ending with the hour in progress, so
-  // an hour that took no calls still gets a row. The frame is generated in SQLite
-  // so its hours share calldate's clock; grouping the calls by hour-of-day instead
-  // would merge two different clock hours into one slot when the window straddles
-  // them, and would leave the chart plotting only the hours that had calls.
+  // Asterisk stamps `calldate` from the AMI Cdr event's StartTime, which is the PBX
+  // host's wall clock (America/New_York on i3), not UTC. The container mounts
+  // /etc/localtime read-only, so 'localtime' here is that same clock. The frame is
+  // fixed — the hour in progress plus the 23 before it — and left-joined onto the
+  // CDR, so an hour that took no calls is a zero instead of a missing point and the
+  // chart's spacing is clock time rather than call order. Grouping on the full
+  // YYYY-MM-DDTHH key also stops the two ends of a window that straddles an hour
+  // from collapsing into one hour-of-day slot.
   const hourly = db.prepare(
     `WITH RECURSIVE frame(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM frame WHERE n < 23),
      hours AS (
-       SELECT strftime('%Y-%m-%dT%H', datetime(strftime('%Y-%m-%d %H:00:00','now'), '-' || (23 - n) || ' hours')) AS bucket
+       SELECT strftime('%Y-%m-%dT%H',
+                       datetime(strftime('%Y-%m-%d %H:00:00','now','localtime'),
+                                '-' || (23 - n) || ' hours')) AS bucket
        FROM frame
      )
      SELECT hours.bucket AS bucket, COUNT(cdr.calldate) AS calls,

@@ -207,13 +207,25 @@ both bundle and commit.
 "Call volume" plotted only the hours that took calls — five points spaced evenly
 whether they were one hour or twenty apart, because `/api/dashboard` grouped the
 CDR by hour-of-day and returned just those rows. The payload now carries a fixed
-24-hour frame (the hour in progress plus the 23 before it, built with a recursive
-CTE) left-joined onto the CDR, so every hour has a row: gaps are zeros and a call
-at 18:00 sits where 18:00 belongs. The frame is generated in SQLite rather than in
-JS so its hours share `calldate`'s clock, and grouping on the full
-`YYYY-MM-DDTHH` key stops the two ends of a window that straddles an hour from
-collapsing into one hour-of-day slot. The card still says "No calls in the last
-24 hours" when all 24 buckets are empty.
+24-hour frame (the hour in progress plus the 23 before it) left-joined onto the
+CDR, so every hour has a row: gaps are zeros and a call at 18:00 sits where 18:00
+belongs. Grouping on the full `YYYY-MM-DDTHH` key also stops the two ends of a
+window that straddles an hour from collapsing into one hour-of-day slot. The card
+still says "No calls in the last 24 hours" when all 24 buckets are empty.
+
+The frame's clock mattered more than the fill. `calldate` comes from the AMI
+`Cdr` event's `StartTime`, which Asterisk writes in the **PBX host's** wall clock
+— `telno-engine` runs `America/New_York` on i3 — while the console container ran
+UTC, five hours ahead of it. A UTC frame would have put an 18:00 call in the
+23:00 slot and still looked plausible. The container now mounts the host's
+`/etc/localtime` read-only and the frame is anchored on SQLite's `localtime`, so
+the chart uses the same clock as the records it plots, on any host and through
+DST. `pbx_timezone` is deliberately not used: on i3 it still says `UTC`, so the
+engine's clock, not that setting, is the reference. Verify:
+
+```bash
+docker exec asterisk-console date -Is   # -05:00, matching telno-engine
+```
 
 ## The console runs on i3, beside the switch (2026-11-30)
 

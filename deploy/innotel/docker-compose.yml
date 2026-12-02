@@ -47,6 +47,10 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - asterisk-console-data:/data
+      # The PBX host's clock. Asterisk stamps CDR StartTime in it, so the
+      # dashboard's hourly frame must use the same wall clock instead of the
+      # container's default UTC, or every call lands hours away from its hour.
+      - /etc/localtime:/etc/localtime:ro
 
 volumes:
   # External, because the database was migrated from i2 before compose existed:
