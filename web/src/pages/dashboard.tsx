@@ -42,7 +42,8 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
         <div className="grow">
           <h1>System overview</h1>
           <p>
-            {meta.app.name} · {k.extensions} active extensions · {k.trunks} trunks · {k.queues} queues
+            {meta.app.name} · {k.extensions} active {k.extensions === 1 ? 'extension' : 'extensions'} ·{' '}
+            {k.trunks} {k.trunks === 1 ? 'trunk' : 'trunks'} · {k.queues} {k.queues === 1 ? 'queue' : 'queues'}
           </p>
         </div>
         <div className="page-actions">

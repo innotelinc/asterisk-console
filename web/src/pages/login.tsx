@@ -44,7 +44,7 @@ export default function LoginPage({ needsSetup, onAuthenticated }: { needsSetup:
         <div>
           <span className="auth-badge">
             <BrandMark size={13} />
-            TELNO SYSTEM console
+            TELNO SYSTEM Console
           </span>
           <h1 style={{ marginTop: 22 }}>The switch, its lines, its records — one console.</h1>
           <p className="lede">

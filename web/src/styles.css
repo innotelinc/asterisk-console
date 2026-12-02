@@ -33,7 +33,8 @@
   --border-strong: #d3cfe6;
   --text: #0f0d17;
   --text-dim: #5a5670;
-  --text-faint: #837f9c;
+  /* Kept above 4.5:1 on both the page and a card: it carries 11px labels. */
+  --text-faint: #6f6b88;
 
   --sidebar-bg: #0f0e18;
   --sidebar-text: #a3a0b8;
@@ -254,6 +255,18 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 12.5px; }
 }
 .nav-item svg { flex: 0 0 auto; opacity: 0.75; }
 .nav-item.active svg { opacity: 1; color: var(--accent); }
+
+/* The same nav item is reused inside a card (settings groups, setup steps,
+   dialplan files) on a light surface, where the sidebar's colours — light text
+   on a dark pill — would leave the active label unreadable. */
+.card .nav-item { color: var(--text-dim); }
+.card .nav-item:hover { background: var(--surface-hover); color: var(--text); }
+.card .nav-item.active { background: var(--accent-soft); color: var(--accent-strong); }
+.card .nav-item.active::before { background: var(--accent-strong); }
+.card .nav-item.active svg { color: var(--accent-strong); }
+[data-theme='dark'] .card .nav-item.active { background: var(--accent-soft); color: var(--accent); }
+[data-theme='dark'] .card .nav-item.active::before { background: var(--accent); }
+[data-theme='dark'] .card .nav-item.active svg { color: var(--accent); }
 .nav-item .count {
   margin-left: auto;
   font-size: 11px;

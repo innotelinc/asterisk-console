@@ -138,7 +138,6 @@ export default function ToolsPage({ meta, session }: { meta: Meta; session: Sess
                     <button
                       key={f.name}
                       className={`nav-item ${selected === f.name ? 'active' : ''}`}
-                      style={{ color: selected === f.name ? 'var(--text)' : 'var(--text-dim)' }}
                       onClick={() => setSelected(f.name)}
                     >
                       <Icon name="FileCode2" size={14} />

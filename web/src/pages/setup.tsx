@@ -657,7 +657,7 @@ export default function SetupPage({ onDone, onSkip }: { onDone: () => void; onSk
               key={s.id}
               type="button"
               className={`nav-item ${i === step ? 'active' : ''}`}
-              style={{ flex: '1 1 150px', color: i === step ? 'var(--text)' : 'var(--text-dim)', cursor: i <= step ? 'pointer' : 'default' }}
+              style={{ flex: '1 1 150px', cursor: i <= step ? 'pointer' : 'default' }}
               onClick={() => { if (i <= step) { setError(''); setStep(i); } }}
               aria-current={i === step ? 'step' : undefined}
             >

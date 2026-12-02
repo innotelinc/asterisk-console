@@ -77,7 +77,6 @@ export function SettingsPage({ meta, session, navigate }: { meta: Meta; session:
               <button
                 key={g.group}
                 className={`nav-item ${group === g.group ? 'active' : ''}`}
-                style={{ color: group === g.group ? 'var(--text)' : 'var(--text-dim)' }}
                 onClick={() => setGroup(g.group)}
               >
                 <Icon name="Settings2" size={14} />
