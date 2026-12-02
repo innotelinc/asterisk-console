@@ -155,18 +155,52 @@ curl -s https://console.telno.services/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://console.telno.services/api/adapters
 ```
 
-The launcher did not move host: it still answers on `192.168.1.52:9000` on the
-LAN, and each app it lists keeps its own `*.console.telno.services` name
-(`estate`, `platform`, `directory`, `christ`). Those rows still carry their
-oauth2 gate, and that upstream (`192.168.1.55:14018`) was refusing connections
-when this changed — so they answer 500. That is unrelated to row 445 and was
-true before the repoint.
+### launcher.telno.services — the displaced launcher gets its own name (2026-12-02)
 
-The build that answers there is `asterisk-console:2026-12-02-8d40d36` from commit
-`8d40d36`, which carries the TELNO retheme (near-black surfaces, violet accent,
-TELNO wordmark on the shell and the sign-in screen) and the platform-link files
-that had been running on i3 without ever being committed. The bundle moved to
-`index-CbOK-LVA.js`; `/api/health` reports both.
+Row 445 used to be the launcher's public name. With the console on that name, the
+launcher page ("Telno — one console", five apps) now answers on its own host: NPM
+`proxy_host` row **468** forwards `192.168.1.52:9000`, `ssl_forced`, no gate of its
+own. The five apps behind it do their own sign-in at `auth.innotel.us`.
+
+`telno.services` has **no wildcard** — only names that already existed resolve —
+so a new name needs an A record before Let's Encrypt can validate it. The
+authoritative servers are Technitium in `cerulean-technitium` on the edge:
+
+```
+launcher.telno.services. 300 IN A 73.68.203.71
+```
+
+The Technitium credentials in `/etc/cerulean/cerulean.env` are stale (login
+rejects them); the working token belongs to the `cerulean` container
+(`docker exec cerulean printenv TECHNITIUM_TOKEN`), which is what added the
+record. The certificate is Let's Encrypt `npm-229`
+(`CN=launcher.telno.services`, valid to 2027-03-02), requested by NPM itself, so
+it renews on the instance's usual pass.
+
+Verify — page 200, plain HTTP redirects, and each tile reaches its app:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://launcher.telno.services/
+curl -s -o /dev/null -w '%{http_code}\n' http://launcher.telno.services/
+for h in system platform directory estate christ; do
+  curl -s -L -o /dev/null -w "$h %{http_code}\n" https://$h.console.telno.services/
+done
+```
+
+The tiles' oauth2 gate (`192.168.1.55:14018`) has been repaired since the row 445
+repoint: they redirect to `auth.innotel.us` and answer 200 there, instead of the
+500 recorded above.
+
+The build that answers on `console.telno.services` is
+`asterisk-console:2026-12-02-c59ebfe` from commit `c59ebfe`. It carries the TELNO
+retheme (near-black surfaces, violet accent, TELNO wordmark on the shell and the
+sign-in screen), the platform-link files that had been running on i3 without ever
+being committed, and the fixes a browser review turned up: the light theme's
+faint text raised above 4.5:1, the settings/setup/dialplan sub-navs no longer
+painting dark text on the dark active pill (they set the colour inline over the
+sidebar's own rules), "TELNO SYSTEM console" on the sign-in badge and "1 trunks"
+on the dashboard. The bundle moved to `index-CB_j5xgQ.js`; `/api/health` reports
+both bundle and commit.
 
 ## The console runs on i3, beside the switch (2026-11-30)
 
@@ -387,10 +421,17 @@ docker save asterisk-console:<date>-<short-sha> \
   | ssh root@192.168.1.51 'ssh root@192.168.1.53 "docker load"'
 # on i3; the .env is what a plain `up -d` reads
 cd /root/deploy/asterisk-console
-printf 'CONSOLE_IMAGE=asterisk-console:<date>-<short-sha>\nSOURCE_COMMIT=<full sha>\n' > .env
+cp -p .env .env.bak-$(date -u +%Y%m%dT%H%M%SZ)
+sed -i -e 's|^CONSOLE_IMAGE=.*|CONSOLE_IMAGE=asterisk-console:<date>-<short-sha>|' \
+       -e 's|^SOURCE_COMMIT=.*|SOURCE_COMMIT=<full sha>|' .env
 docker compose up -d
 curl -s http://127.0.0.1:8082/api/health   # commit=<full sha>
 ```
+
+Edit those two lines, never rewrite the file: `.env` also carries
+`SESSION_SECRET` (pins the cookie HMAC key, so a restart no longer signs every
+user out), `ADMIN_PASSWORD` and the `PLATFORM_*` credentials the link mirror uses.
+A `printf > .env` silently drops all three.
 
 `up -d` recreates the container because the image named in `CONSOLE_IMAGE` changed;
 the volume is untouched. `docker compose config` prints what it will do first.
