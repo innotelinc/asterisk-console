@@ -79,7 +79,7 @@ export default function DashboardPage({ meta, navigate }: { meta: Meta; navigate
             <Badge tone="accent">{k.callsToday} today</Badge>
           </div>
           <div className="card-body">
-            {data.hourly.length ? (
+            {data.hourly.some((h: any) => h.calls > 0) ? (
               <AreaChart
                 data={data.hourly}
                 xKey="hour"

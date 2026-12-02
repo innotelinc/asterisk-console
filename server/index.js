@@ -1650,11 +1650,26 @@ function dashboardPayload(engine) {
   const totalToday = count('SELECT COUNT(*) AS c FROM cdr WHERE calldate >= ?', today);
   const missed = count("SELECT COUNT(*) AS c FROM cdr WHERE disposition IN ('NO ANSWER','BUSY','FAILED') AND calldate >= ?", today);
 
+  // A fixed 24-hour frame, oldest first and ending with the hour in progress, so
+  // an hour that took no calls still gets a row. The frame is generated in SQLite
+  // so its hours share calldate's clock; grouping the calls by hour-of-day instead
+  // would merge two different clock hours into one slot when the window straddles
+  // them, and would leave the chart plotting only the hours that had calls.
   const hourly = db.prepare(
-    `SELECT substr(calldate, 12, 2) AS hour, COUNT(*) AS calls,
-            SUM(CASE WHEN disposition='ANSWERED' THEN 1 ELSE 0 END) AS answered
-     FROM cdr WHERE calldate >= datetime('now','-24 hours') GROUP BY hour ORDER BY hour`
-  ).all().map((r) => ({ hour: `${r.hour}:00`, calls: Number(r.calls), answered: Number(r.answered) }));
+    `WITH RECURSIVE frame(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM frame WHERE n < 23),
+     hours AS (
+       SELECT strftime('%Y-%m-%dT%H', datetime(strftime('%Y-%m-%d %H:00:00','now'), '-' || (23 - n) || ' hours')) AS bucket
+       FROM frame
+     )
+     SELECT hours.bucket AS bucket, COUNT(cdr.calldate) AS calls,
+            SUM(CASE WHEN cdr.disposition='ANSWERED' THEN 1 ELSE 0 END) AS answered
+     FROM hours LEFT JOIN cdr ON strftime('%Y-%m-%dT%H', cdr.calldate) = hours.bucket
+     GROUP BY hours.bucket ORDER BY hours.bucket`
+  ).all().map((r) => ({
+    hour: `${String(r.bucket).slice(11)}:00`,
+    calls: Number(r.calls),
+    answered: Number(r.answered)
+  }));
 
   const trend = db.prepare(
     `SELECT substr(calldate,1,10) AS day, COUNT(*) AS calls,

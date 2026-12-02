@@ -202,6 +202,19 @@ sidebar's own rules), "TELNO SYSTEM console" on the sign-in badge and "1 trunks"
 on the dashboard. The bundle moved to `index-CB_j5xgQ.js`; `/api/health` reports
 both bundle and commit.
 
+### The hourly chart is a timeline (2026-12-02)
+
+"Call volume" plotted only the hours that took calls — five points spaced evenly
+whether they were one hour or twenty apart, because `/api/dashboard` grouped the
+CDR by hour-of-day and returned just those rows. The payload now carries a fixed
+24-hour frame (the hour in progress plus the 23 before it, built with a recursive
+CTE) left-joined onto the CDR, so every hour has a row: gaps are zeros and a call
+at 18:00 sits where 18:00 belongs. The frame is generated in SQLite rather than in
+JS so its hours share `calldate`'s clock, and grouping on the full
+`YYYY-MM-DDTHH` key stops the two ends of a window that straddles an hour from
+collapsing into one hour-of-day slot. The card still says "No calls in the last
+24 hours" when all 24 buckets are empty.
+
 ## The console runs on i3, beside the switch (2026-11-30)
 
 `pbx.innotel.site` is served by a console container on **i3 (`192.168.1.53`)**, not by
@@ -285,10 +298,26 @@ switch down after a reboot — and both `telno` and the `telno-engine` container
 from that day's redeploy are reset like everything else.
 
 The reset is now guarded instead of blanket-edged: `/root/i3-stagger-policy.sh`
-reads `/etc/stagger-policy-keep` (one container name per line, `#` comments, the
-file absent by default) and leaves a name listed there at whatever policy it has,
-logging `<name>: kept at <policy>` rather than changing it. That file is how to
-exempt a container, so the blanket reset never has to be hand-edited away.
+reads `/etc/stagger-policy-keep` (one container name per line, `#` comments) and
+leaves a name listed there at whatever policy it has, logging
+`<name>: kept at <policy>` rather than changing it. That file is how to exempt a
+container, so the blanket reset never has to be hand-edited away.
+
+`asterisk-console` is the one name on that list (added 2026-12-02). Left to the
+staggered walk it came up about twelve minutes into a fourteen-minute boot —
+`starting: asterisk-console` at 00:25:18 of a run that began at 00:13 and ended
+at 00:38 on 2026-12-02 — which is a long time for the screen the switch is
+administered from to answer nothing. One Node container starting on its own costs
+the host almost no I/O, so it keeps `restart: unless-stopped`, the policy its
+compose file already declares, and Docker starts it before the walk, which then
+skips it as already running. The switch, the engine and every other container
+stay on the serial path. Verify:
+
+```bash
+docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' asterisk-console
+/root/i3-stagger-policy.sh
+tail -n 2 /var/log/stagger-policy.log   # asterisk-console: kept at unless-stopped
+```
 
 `ENGINE_CONTAINER` and the two Cantus names are the adoption switches. Naming a
 container makes the console **report and power** it and turns **Build off** for that
