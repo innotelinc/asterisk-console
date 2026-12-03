@@ -31,6 +31,27 @@ const rows = (table, where = null, order = 'id') => {
 
 const truthy = (v) => v === 1 || v === true || v === '1' || v === 'true';
 
+/**
+ * The IANA name Asterisk can be handed, or ''. `system` is the default the time
+ * group form offers, and means "whatever the switch uses", so it resolves to
+ * nothing here. An unset or misspelt zone is never written through: Asterisk
+ * rejects the whole dialplan line for a zone it cannot resolve.
+ */
+const resolvedZones = new Map();
+function dialplanTimeZone(value) {
+  const zone = String(value ?? '').trim();
+  if (!zone || zone.toLowerCase() === 'system') return '';
+  if (resolvedZones.has(zone)) return resolvedZones.get(zone);
+  let resolved = '';
+  try {
+    resolved = new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone || '';
+  } catch {
+    resolved = '';
+  }
+  resolvedZones.set(zone, resolved);
+  return resolved;
+}
+
 function destinationContext(type, value, entityRows) {
   switch (type) {
     case 'extension':
@@ -233,6 +254,8 @@ export function generateConfigs() {
     ext += `exten => i,1,${destinationContext(ivr.invalid_destination_type, ivr.invalid_destination, data)}\n`;
     ext += `exten => t,1,${destinationContext(ivr.invalid_destination_type, ivr.invalid_destination, data)}\n\n`;
   }
+  // The zone a range means when its group does not name one.
+  const defaultTimeZone = dialplanTimeZone(getSetting('pbx_timezone', ''));
   for (const tc of data.timeConditions) {
     // Relation ids may come back as "1" or "1.0" depending on storage affinity.
     const group = data.timeGroups.find((g) => Number(g.id) === Number(tc.time_group));
@@ -242,13 +265,21 @@ export function generateConfigs() {
     } catch {
       warnings.push(`Time group ${tc.time_group} has invalid JSON.`);
     }
+    // A group set to "system" (the form's default) inherits pbx_timezone. The
+    // zone is written into GotoIfTime so the range means the same thing on a
+    // switch whose own clock is somewhere else; with neither set, Asterisk
+    // falls back to that clock and the operator is told so.
+    const zone = dialplanTimeZone(group?.timezone) || defaultTimeZone;
+    if (!zone) {
+      warnings.push(`Time condition ${tc.number} has no usable timezone; GotoIfTime uses the switch's own clock.`);
+    }
     ext += `[timecondition-${tc.number}]\nexten => s,1,NoOp(Time condition ${tc.name})\n`;
     if (ranges.length === 0) {
       ext += ` same => n,${destinationContext(tc.true_destination_type, tc.true_destination, data)}\n`;
     }
     for (const r of ranges) {
       const [start, end] = [r.start || '00:00', r.end || '23:59'];
-      ext += ` same => n,GotoIfTime(${start}-${end},${r.days || '*'},*,*?tc-match)\n`;
+      ext += ` same => n,GotoIfTime(${start}-${end},${r.days || '*'},*,*${zone ? `,${zone}` : ''}?tc-match)\n`;
     }
     if (ranges.length) {
       ext += ` same => n,${destinationContext(tc.false_destination_type, tc.false_destination, data)}\n`;

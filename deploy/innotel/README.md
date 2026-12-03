@@ -219,12 +219,38 @@ UTC, five hours ahead of it. A UTC frame would have put an 18:00 call in the
 23:00 slot and still looked plausible. The container now mounts the host's
 `/etc/localtime` read-only and the frame is anchored on SQLite's `localtime`, so
 the chart uses the same clock as the records it plots, on any host and through
-DST. `pbx_timezone` is deliberately not used: on i3 it still says `UTC`, so the
-engine's clock, not that setting, is the reference. Verify:
+DST. `pbx_timezone` is deliberately not the anchor: it names the zone time conditions
+are written in (see the next section) and can be blank or wrong, while
+`calldate` is stamped by the engine's clock either way, so the frame follows
+that clock and not the setting. Verify:
 
 ```bash
 docker exec asterisk-console date -Is   # -05:00, matching telno-engine
 ```
+
+### What reads `pbx_timezone` (2026-12-03)
+
+The setting said `UTC` while the engine ran `America/New_York`. Nothing acted on
+it. The platform cannot: it is a row in the console's own database, and the
+platform has no timezone-driven generation — its `timezone` columns are site and
+number-registry metadata, and its `extensions.conf` on i3 contains no time
+condition at all (`grep -c GotoIfTime /etc/asterisk/extensions.conf` is 0). Inside
+the console, `pbx_timezone` reached only the form that saved it: the generated
+dialplan wrote `GotoIfTime(start-end,days,*,*)` with no zone, so Asterisk sized
+every range against the switch's clock. That clock is the engine container's
+`TZ=America/New_York` in `/opt/telno-deploy/docker-compose.53.yml` — its own
+`/etc/localtime` points at `Etc/UTC`, so the variable is what decides — and the
+time group's `timezone` column was ignored the same way.
+
+Both are used now. Asterisk 22 accepts a fifth `GotoIfTime` argument naming the
+zone, so a group's own zone is written there, a group left at `system` (the
+form's default) inherits `pbx_timezone`, and with neither resolving to a zone
+the line is left as it was and the result carries a warning naming the
+condition. The stored value on i3 is `America/New_York`, so a group left at the
+default inherits the truth instead of `UTC`. The running console image predates
+this: it is a repository change, and on i3 the switch's dialplan is telno's,
+which has no time condition to carry a zone. It matters for an adopted engine
+run without the platform link, where the console writes the dialplan itself.
 
 ## The console runs on i3, beside the switch (2026-11-30)
 
