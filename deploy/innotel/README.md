@@ -155,6 +155,24 @@ curl -s https://console.telno.services/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://console.telno.services/api/adapters
 ```
 
+### The console's names now redirect to the portal (2026-12-03)
+
+Since this row was repointed, the name has moved on again: on 2026-12-03
+`https://console.telno.services/` and `/api/health` both answer **301** with
+`location: https://one.telno.services/`, and `system.telno.services` does the
+same. So neither name reaches this console any more; it answers on
+`192.168.1.53:8082` (`/api/health` → 200, `commit` naming the running build).
+
+`one.telno.services` itself is not the console: `/` → `/login`, and every path,
+static assets included, is gated by an oauth2 proxy in front of Authentik
+(`oauth2/start?rd=…`, client `telno-portal`) — a different sign-in from the
+console's own password sessions. The Platform Control bundle on i3:8080 lists
+`one.telno.services` as *Telno One — Platform & system control*, beside
+`www.telno.services` and `my.telno.services`, and links to it as "Operator
+console". Which host or edge row serves that name was not established: i3 runs
+no openresty/NPM container and listens on neither 80 nor 443, so the change was
+made on the edge, not here.
+
 ### launcher.telno.services — the displaced launcher gets its own name (2026-12-02)
 
 Row 445 used to be the launcher's public name. With the console on that name, the
@@ -191,8 +209,10 @@ The tiles' oauth2 gate (`192.168.1.55:14018`) has been repaired since the row 44
 repoint: they redirect to `auth.innotel.us` and answer 200 there, instead of the
 500 recorded above.
 
-The build that answers on `console.telno.services` is
-`asterisk-console:2026-12-02-8bdc953` from commit `8bdc953`. It carries the TELNO
+The build that answers on `192.168.1.53:8082` is
+`asterisk-console:2026-12-03-bd44461` from commit `bd44461` — `8bdc953`'s content
+plus the time-condition zone fix (`71ca4ad`) and the corrected comment about what
+Asterisk does with a zone it cannot resolve (`bd44461`). It carries the TELNO
 retheme (near-black surfaces, violet accent, TELNO wordmark on the shell and the
 sign-in screen), the platform-link files that had been running on i3 without ever
 being committed, the fixes a browser review turned up (the light theme's faint
@@ -264,7 +284,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-12-02-8bdc953`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-12-03-bd44461`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
