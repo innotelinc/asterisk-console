@@ -12,6 +12,11 @@
 # A compose file cannot adopt a container that `docker run` made, so the first
 # switch over needs `docker rm -f asterisk-console` once; the data is in the
 # volume, not the container.
+#
+# Every mount and setting below is the one the container on the host actually
+# runs with: `docker compose -f deploy/innotel/docker-compose.yml config` and
+# the same command in /root/deploy/asterisk-console on i3 render the same
+# service, apart from the project name each directory supplies.
 
 services:
   asterisk-console:
@@ -27,14 +32,18 @@ services:
       # The host's docker group, so the image's uid 1000 can read the socket.
       # `getent group docker | cut -d: -f3` is 107 on i3.
       - "${DOCKER_GID:-107}"
+      # The Telno platform's own group (uid 999 in telno-engine). The shared
+      # config directory is group-writable for it, so the console can apply
+      # configuration the control plane and the engine both read.
+      - "999"
+    # The platform's Asterisk (telno-engine) runs on the host network, so the
+    # console reads its AMI, live calls and CDRs at the host's own address
+    # instead of 127.0.0.1, which inside this container is this container.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       # Adoption: report and power these containers, never recreate them.
       ENGINE_CONTAINER: ${ENGINE_CONTAINER:-telno-engine}
-      # The platform link: extensions and trunks are the platform's rows, read
-      # from and written through it. Empty leaves the console self-contained.
-      PLATFORM_URL: ${PLATFORM_URL:-}
-      PLATFORM_EMAIL: ${PLATFORM_EMAIL:-}
-      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:-}
       CANTUS_RELAY_CONTAINER: ${CANTUS_RELAY_CONTAINER:-cantus-relay}
       CANTUS_NODE_CONTAINER: ${CANTUS_NODE_CONTAINER:-cantus-node}
       # One hop: the NPM container on the edge sets X-Forwarded-For.
@@ -44,6 +53,28 @@ services:
       # Empty means sessions are not signed with a fixed secret; set a long
       # random value to keep logins across restarts.
       SESSION_SECRET: ${SESSION_SECRET:-}
+      # The console's administrator password. The estate check signs in with it,
+      # and the bootstrapper uses it on a fresh database.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # The Telno platform is the master: this console mirrors its extensions and
+      # trunks from GET /api/lines and sends every edit back through the platform
+      # API, so the platform's own regeneration keeps the change across a reboot.
+      # Empty PLATFORM_EMAIL/PASSWORD leaves the console self-contained. The
+      # default URL uses the host-gateway name because the platform binds the
+      # host's own 8080, which 127.0.0.1 here would not reach.
+      PLATFORM_URL: ${PLATFORM_URL:-http://host.docker.internal:8080}
+      PLATFORM_EMAIL: ${PLATFORM_EMAIL:-}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:-}
+      # Where the console writes the audio it publishes. It is a bind mount, not the
+      # data volume, so the engine on the same host can read it read-only at
+      # /var/lib/asterisk/moh: one directory both containers see.
+      MOH_PUBLISH_DIR: ${MOH_PUBLISH_DIR:-/data/media/moh}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - asterisk-console-data:/data
@@ -51,6 +82,14 @@ services:
       # dashboard's hourly frame must use the same wall clock instead of the
       # container's default UTC, or every call lands hours away from its hour.
       - /etc/localtime:/etc/localtime:ro
+      # The published music-on-hold audio, on the host so telno-engine can mount
+      # the same directory read-only.
+      - /srv/pbx-moh:/data/media/moh
+      # The Telno platform's live Asterisk configuration. This is the directory
+      # the control plane writes and telno-engine loads, so the console reads
+      # and applies configuration to the same switch instead of a
+      # container-local /etc/asterisk that nothing reads.
+      - telno_telno-asterisk:/data/pbx
 
 volumes:
   # External, because the database was migrated from i2 before compose existed:
@@ -59,3 +98,8 @@ volumes:
   asterisk-console-data:
     external: true
     name: asterisk-console-data
+  # Created by the Telno stack and shared on purpose: the platform generates the
+  # configuration, the console reads and writes it, the engine loads it.
+  telno_telno-asterisk:
+    external: true
+    name: telno_telno-asterisk
