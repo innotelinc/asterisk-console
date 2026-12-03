@@ -35,7 +35,9 @@ const truthy = (v) => v === 1 || v === true || v === '1' || v === 'true';
  * The IANA name Asterisk can be handed, or ''. `system` is the default the time
  * group form offers, and means "whatever the switch uses", so it resolves to
  * nothing here. An unset or misspelt zone is never written through: Asterisk
- * rejects the whole dialplan line for a zone it cannot resolve.
+ * loads a line naming a zone it cannot resolve without any error, then
+ * evaluates that condition as false, so the branch would silently never match.
+ * Validate the name here, before it reaches a dialplan line.
  */
 const resolvedZones = new Map();
 function dialplanTimeZone(value) {
