@@ -59,12 +59,17 @@ services:
       # The Telno platform is the master: this console mirrors its extensions and
       # trunks from GET /api/lines and sends every edit back through the platform
       # API, so the platform's own regeneration keeps the change across a reboot.
-      # Empty PLATFORM_EMAIL/PASSWORD leaves the console self-contained. The
-      # default URL uses the host-gateway name because the platform binds the
-      # host's own 8080, which 127.0.0.1 here would not reach.
+      # The link is a machine key, not an account: the platform signs people in
+      # through Cerulean and answers a password with 403. Mint the key on the
+      # platform with `registry:read,registry:write` — read mirrors, write sends
+      # the edit — and revoke it here by emptying this variable.
+      # Empty PLATFORM_KEY leaves the console self-contained. The default URL
+      # uses the host-gateway name because the platform binds the host's own
+      # 8080, which 127.0.0.1 here would not reach: the public names
+      # (one/estate/my.telno.services) answer a machine call with a 302 to the
+      # SSO portal, so a link through the edge could never authenticate.
       PLATFORM_URL: ${PLATFORM_URL:-http://host.docker.internal:8080}
-      PLATFORM_EMAIL: ${PLATFORM_EMAIL:-}
-      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:-}
+      PLATFORM_KEY: ${PLATFORM_KEY:-}
       # Where the console writes the audio it publishes. It is a bind mount, not the
       # data volume, so the engine on the same host can read it read-only at
       # /var/lib/asterisk/moh: one directory both containers see.

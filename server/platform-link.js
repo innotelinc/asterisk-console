@@ -15,9 +15,15 @@
  * survives a reboot: it is the platform's row that survives, not a file this
  * console happened to write.
  *
- * Nothing here runs without `PLATFORM_URL`, `PLATFORM_EMAIL` and
- * `PLATFORM_PASSWORD`: an unconfigured console keeps working against its own
- * database exactly as before.
+ * Nothing here runs without `PLATFORM_URL` and `PLATFORM_KEY`: an unconfigured
+ * console keeps working against its own database exactly as before.
+ *
+ * The key is the platform's machine credential, not an account. The platform
+ * signs people in through Cerulean and answers a password with 403, so a stored
+ * email and password could not be the link any more. An API key minted for this
+ * console carries only the scopes the link needs — `registry:read` to mirror,
+ * `registry:write` to send an edit — and is revoked on its own without touching
+ * anybody's login.
  */
 
 const MIRROR_INTERVAL_MS = 30_000;
@@ -34,59 +40,24 @@ export class PlatformError extends Error {
 
 const config = () => ({
   url: String(process.env.PLATFORM_URL || '').replace(/\/+$/, ''),
-  email: String(process.env.PLATFORM_EMAIL || ''),
-  password: String(process.env.PLATFORM_PASSWORD || ''),
+  key: String(process.env.PLATFORM_KEY || ''),
 });
 
 export function platformManaged() {
   const cfg = config();
-  return Boolean(cfg.url && cfg.email && cfg.password);
+  return Boolean(cfg.url && cfg.key);
 }
 
-let session = { token: '', at: 0 };
-
-async function login() {
-  const cfg = config();
-  let response;
-  try {
-    response = await fetch(`${cfg.url}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ email: cfg.email, password: cfg.password }),
-      signal: AbortSignal.timeout(12_000),
-    });
-  } catch (error) {
-    throw new PlatformError(
-      error.name === 'TimeoutError'
-        ? 'The platform did not answer in time.'
-        : `Cannot reach the platform at ${cfg.url}.`,
-      { code: 'unreachable' }
-    );
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new PlatformError(
-      `The platform refused the console sign-in (${response.status}).`,
-      { code: response.status === 401 ? 'auth' : 'platform', status: response.status }
-    );
-  }
-  const payload = JSON.parse(text || '{}');
-  if (!payload.token) throw new PlatformError('The platform returned no session token.', { code: 'auth' });
-  session = { token: payload.token, at: Date.now() };
-  return session.token;
-}
-
-/** One authenticated call, re-signing in once when the token has expired. */
-async function api(path, { method = 'GET', body } = {}, retry = true) {
+/** One keyed call. There is no session to keep: the key is the credential. */
+async function api(path, { method = 'GET', body } = {}) {
   if (!platformManaged()) throw new PlatformError('The platform link is not configured.');
-  const token = session.token || (await login());
   const cfg = config();
   let response;
   try {
     response = await fetch(`${cfg.url}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${token}`,
+        'x-api-key': cfg.key,
         accept: 'application/json',
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -102,9 +73,11 @@ async function api(path, { method = 'GET', body } = {}, retry = true) {
     );
   }
   const text = await response.text();
-  if (response.status === 401 && retry) {
-    session = { token: '', at: 0 };
-    return api(path, { method, body }, false);
+  if (response.status === 401) {
+    throw new PlatformError(
+      'The platform refused the console key (401). Check PLATFORM_KEY: a revoked or mistyped key is not a session.',
+      { code: 'auth', status: 401 }
+    );
   }
   const payload = (() => {
     try {

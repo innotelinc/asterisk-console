@@ -516,8 +516,17 @@ curl -s http://127.0.0.1:8082/api/health   # commit=<full sha>
 
 Edit those two lines, never rewrite the file: `.env` also carries
 `SESSION_SECRET` (pins the cookie HMAC key, so a restart no longer signs every
-user out), `ADMIN_PASSWORD` and the `PLATFORM_*` credentials the link mirror uses.
-A `printf > .env` silently drops all three.
+user out), `ADMIN_PASSWORD`, and `PLATFORM_URL`/`PLATFORM_KEY` for the link mirror.
+A `printf > .env` silently drops all four.
+
+The link's credential is an API key, not an account. The platform answers a
+password with 403 now that Cerulean proves the person at the edge, so a stored
+email and password could not sign the console in at all. Mint the key with
+`registry:read,registry:write` (`POST /api/system/keys` as an owner, or Settings
+→ API keys) and put it in `PLATFORM_KEY`: reads mirror `/api/lines`, writes go
+back through the platform's own routes. Keep `PLATFORM_URL` on the host gateway —
+all three public names (`one`, `estate`, `my.telno.services`) answer `/api/` with
+a 302 to the SSO portal, so the link cannot authenticate through the edge.
 
 `up -d` recreates the container because the image named in `CONSOLE_IMAGE` changed;
 the volume is untouched. `docker compose config` prints what it will do first.
