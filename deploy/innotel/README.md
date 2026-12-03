@@ -238,7 +238,7 @@ containers to report and power.
 | Host | i3, `192.168.1.53` |
 | Container | `asterisk-console`, `restart: unless-stopped`, published on **8082** |
 | Compose | `deploy/innotel/docker-compose.yml` (this directory), copied to `/root/deploy/asterisk-console/` on i3 |
-| Image | `asterisk-console:2026-11-30-7426f49`, built from this repository's `Dockerfile` |
+| Image | `asterisk-console:2026-12-02-8bdc953`, built from this repository's `Dockerfile` |
 | Data | volume `asterisk-console-data` → `/data`, a copy of app 38's `console.db` and `media/` |
 | Docker | `/var/run/docker.sock` bind-mounted; the container runs as `node` (uid 1000) and joins the host's `docker` group |
 | Edge | NPM `proxy_host` row **410** forwards `192.168.1.53:8082` (was `192.168.1.52:8097`) |
