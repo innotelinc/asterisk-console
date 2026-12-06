@@ -566,6 +566,81 @@ the container is checked against the commit it is supposed to carry. It was then
 from `main` as `asterisk-console:2026-11-30-7426f49`, which carries the engine split and
 the System Console rename; the bundle moved to `index-Cma7siEc.js` with the rename.
 
+### A panel build carries its commit too (2026-12-06)
+
+`docker-compose.yml` passes the commit into the image build, so whoever builds
+gets the label the Dockerfile writes:
+
+```yaml
+build:
+  context: .
+  args:
+    SOURCE_COMMIT: "${SOURCE_COMMIT:-}"
+```
+
+```bash
+SOURCE_COMMIT=$(git rev-parse HEAD) docker compose build   # label = that commit
+docker compose build                                       # label empty
+```
+
+Coolify exports `SOURCE_COMMIT` into the build of anything with a `build:`
+section, but **not by default**: Advanced → Build, *Source commit availability*,
+defaults to *Runtime only*, and with that the value never reaches the build and
+the label stays empty. A panel-built console needs it set to *Available during
+build*. Until it is, `release.sh` still refuses the image without `--commit` —
+which is the honest outcome, rather than a label naming a commit nothing checked.
+
+That setting cannot be flipped for this console today: the panel no longer lists
+it. Application 38, uuid `jbtpvwsy7yiq4cawc4aoqf7n`, is gone from `applications`
+in `coolify-db` on i5 — sixteen applications, none from this repository (checked
+2026-12-06). So the earlier note that "a redeploy from its UI brings the old
+runner back" no longer holds: what is left on i2 is a stopped container, not a
+definition that can rebuild it. The live console is the hand-built image on i3,
+and the compose wiring above is what labels it the day a panel builds it again.
+
+### The console is checked every two minutes (2026-12-06)
+
+`healthcheck.sh` in this directory, installed as `/usr/local/sbin/console-health.sh`
+with `console-health.service` and `console-health.timer` beside it, compares what
+the console says about itself with what the pin says it should be:
+
+| Leg | Unhealthy when |
+| --- | --- |
+| `/api/health` | nothing answers within 10 s, or the answer is not `"ok":true` |
+| commit | the `commit` it reports is not `SOURCE_COMMIT` in `/root/deploy/asterisk-console/.env` |
+
+A short pin and a full sha compare by prefix, so either form works.
+
+The first leg is the 2026-12-06 outage — compose left the old container `Dead`
+owning the name and the port, and nothing was watching. The second is drift: a
+container running a build the pin does not name still answers `ok:true`, and only
+the commit tells you. `release.sh` compares the same two things, but only once,
+at release time; this is the check that keeps checking.
+
+It alerts on change and reminds every six hours through the same `notify()` the
+other i3 checks source (estate ntfy first, then `ALERT_NTFY_TOPIC` from
+`/root/coolify-health.env`), keeps state in `/var/lib/console-health`, appends to
+`/var/log/console-health.log`, and reports recovery once before going quiet. Exit
+0 healthy, 1 unhealthy, 2 could not run, so `systemctl --failed` names it while
+the console is down as well.
+
+```bash
+/usr/local/sbin/console-health.sh --status    # one line, nothing written
+/usr/local/sbin/console-health.sh --no-notify # check and log, never alert
+journalctl -u console-health.service -n 20
+systemctl list-timers console-health.timer
+```
+
+Install (i3, as root):
+
+```bash
+cd /root/deploy/asterisk-console
+install -m 755 healthcheck.sh /usr/local/sbin/console-health.sh
+install -m 644 console-health.service console-health.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now console-health.timer
+```
+
 ### Rolling back
 
 ```bash

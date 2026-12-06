@@ -1,0 +1,12 @@
+[Unit]
+Description=asterisk-console health check (answers, and commit matches .env)
+Documentation=https://github.com/innotelinc/asterisk-console/tree/main/deploy/innotel
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/console-health.sh
+# Two curl legs at 10 s each plus a `docker ps` on a host that may be stalling.
+TimeoutStartSec=120
+Nice=10

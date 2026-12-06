@@ -3,7 +3,18 @@ services:
   # pbx-moh mount would hide. Copy it across before the app starts; a no-op for
   # fresh installs and when /var/lib/asterisk/moh is already populated.
   moh-seed:
-    build: .
+    # SOURCE_COMMIT is what the Dockerfile labels the image with
+    # (org.opencontainers.image.revision), so a release can name the build it
+    # started instead of being told. Compose takes it from the environment:
+    # `SOURCE_COMMIT=$(git rev-parse HEAD) docker compose build` by hand, and a
+    # panel build (Coolify) exports it for every service that uses `build:` —
+    # but only with its "Source commit availability" set to "Available during
+    # build", which is not the default. Left at the default the label is empty
+    # and release.sh refuses the image rather than guessing its commit.
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: "${SOURCE_COMMIT:-}"
     image: asterisk-console:latest
     user: "0:0"
     entrypoint: ["/bin/sh", "-c"]
@@ -18,7 +29,10 @@ services:
     restart: "no"
 
   asterisk-console:
-    build: .
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: "${SOURCE_COMMIT:-}"
     image: asterisk-console:latest
     container_name: asterisk-console
     restart: unless-stopped
