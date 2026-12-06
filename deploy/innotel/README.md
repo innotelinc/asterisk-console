@@ -499,22 +499,44 @@ fix; until then the dashboard reports the link as disconnected and says so by na
 
 ### Updating it
 
-This path has no panel. Build on a host with the repository, then ship the image:
+This path has no panel. Build on a host with the repository — the label is what
+lets the release name the commit without being told — then ship the image and
+release it:
 
 ```bash
-docker build -t asterisk-console:<date>-<short-sha> .
+docker build -t asterisk-console:<date>-<short-sha> \
+  --label org.opencontainers.image.revision=$(git rev-parse HEAD) .
 docker save asterisk-console:<date>-<short-sha> \
   | ssh root@192.168.1.51 'ssh root@192.168.1.53 "docker load"'
-# on i3; the .env is what a plain `up -d` reads
+# on i3
 cd /root/deploy/asterisk-console
-cp -p .env .env.bak-$(date -u +%Y%m%dT%H%M%SZ)
-sed -i -e 's|^CONSOLE_IMAGE=.*|CONSOLE_IMAGE=asterisk-console:<date>-<short-sha>|' \
-       -e 's|^SOURCE_COMMIT=.*|SOURCE_COMMIT=<full sha>|' .env
-docker compose up -d
-curl -s http://127.0.0.1:8082/api/health   # commit=<full sha>
+./release.sh asterisk-console:<date>-<short-sha> --commit <full sha>
 ```
 
-Edit those two lines, never rewrite the file: `.env` also carries
+`release.sh` is this directory's release path, copied to the host beside the
+compose file. It refuses a tag that is not on the host and an image whose commit
+it cannot name, backs `.env` up, rewrites only `CONSOLE_IMAGE` and
+`SOURCE_COMMIT`, recreates, and then polls `/api/health` until it reports both
+`ok:true` and the pinned commit — 120 s by default, with `docker compose up -d`
+bounded at 240 s as well so a wedged daemon fails the release instead of hanging
+it.
+
+That is the failure it was written for. On 2026-12-06 compose renamed the running
+container to `28d81b93d3c6_asterisk-console`, dockerd killed it, and it sat
+`Dead` for minutes still owning the name and 8082, so the console answered
+nothing while the recreate waited. Nothing checked, so it stayed down until
+someone looked. On failure the script now prints `compose ps -a`, the container
+states and the last 30 log lines, names any renamed leftover with the commands
+that clear it, puts the previous pin back, recreates, and says whether the old
+build answers. Exit 0 is a build seen healthy, 1 a failed recreate (rolled back
+unless `--no-rollback`), 2 nothing changed.
+
+`--dry-run` checks the tag, the commit and what the compose file resolves without
+changing anything; `--port`, `--wait` and `--recreate-wait` cover another port or
+a slower host. A plain `docker compose up -d` still ships the pinned build — the
+script is what proves it came up.
+
+A manual release edits those two lines and never rewrites the file: `.env` also carries
 `SESSION_SECRET` (pins the cookie HMAC key, so a restart no longer signs every
 user out), `ADMIN_PASSWORD`, and `PLATFORM_URL`/`PLATFORM_KEY` for the link mirror.
 A `printf > .env` silently drops all four.

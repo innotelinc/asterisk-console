@@ -166,10 +166,12 @@ mkdir -p /opt/telno-deploy && cd /opt/telno-deploy
 cp <this repo>/deploy/telno/docker-compose.53.yml .
 cp <this repo>/deploy/telno/docker-compose.53-preview.yml .
 cp <this repo>/deploy/telno/env.53 .env
+cp <this repo>/deploy/telno/build.sh .
 chmod 600 .env
-# The compose build context. At cutover /opt/telno was the old app and stayed
-# put; today it is the live deployment directory (see the top of this file).
-echo 'TELNO_SRC=/opt/telno-src' >> .env
+# The compose build context, and the checkout build.sh builds (§2b). At cutover
+# /opt/telno was the old app and stayed put; the platform is a second checkout
+# now, so this names that one and not the live directory.
+echo 'TELNO_SRC=/opt/telno-platform-src' >> .env
 ```
 
 The compose files stay outside the checkout so a `git pull` never touches them.
@@ -216,6 +218,49 @@ docker compose -f docker-compose.53.yml up -d
 `/root/switch-to-ci-image.sh <image:tag>` does that with a health check and puts
 the previous image back if the platform does not come up. The branch tag moves on
 every push — set `TELNO_IMAGE` to a `sha-<short>` tag to pin one build.
+
+## 2b. Building the platform image: `build.sh` and its rollback guard
+
+The image that runs today is built from the platform checkout, by
+`deploy/telno/build.sh` — copied to `/opt/telno-deploy` with the compose files in
+§2:
+
+```bash
+git clone https://github.com/innotelinc/telno-platform.git /opt/telno-platform-src
+# /opt/telno-deploy/.env already names it as TELNO_SRC (§2)
+```
+
+```bash
+./build.sh                   # build the checkout in TELNO_SRC, pin TELNO_IMAGE
+./build.sh --preview         # telno:preview-<sha> into TELNO_PREVIEW_IMAGE
+./build.sh --dry-run         # run every check, print the verdict, change nothing
+./build.sh --allow-rollback  # pin an older commit on purpose
+```
+
+The script used to exist only on the host, which is the reason it is here: a
+rebuilt host got the compose file from this directory and the build path from
+whoever remembered it. It records the full sha in the image label
+`org.opencontainers.image.revision`, so a tag — `telno:<commit date>-<sha>` —
+cannot come to mean a different commit, and it refuses to reuse a tag that holds
+another one.
+
+The guard is the part worth knowing. A pin is a deploy: `docker compose up -d`
+starts whatever `TELNO_IMAGE` names. Two builds running on one host at once let
+the stale checkout finish last and pin its older image over the newer one already
+running — a rollback nobody asked for, discovered from the switch answering with
+old code. So before writing the pin the script compares HEAD with the image the
+`telno` container is running and with the one already pinned, and refuses when
+HEAD is an ancestor of either:
+
+```
+build: 2026-12-05 (096eb59) is older than the running container (telno:2026-12-06-19048f2, 2026-12-06); refusing to pin a rollback.
+```
+
+Ancestry comes from `git merge-base --is-ancestor`; when the running commit is
+not in the checkout at all (another host's build), the date the tag names
+decides. `--allow-rollback` is the deliberate exception and says so on stderr.
+The check runs before `--dry-run` exits, so a dry run reports the refusal rather
+than a plan.
 
 ## 3. Build (once, for both files)
 
