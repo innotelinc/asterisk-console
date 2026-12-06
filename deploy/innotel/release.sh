@@ -43,6 +43,14 @@ ROLLBACK=1
 DRY=0
 
 die() { echo "release: $*" >&2; exit 2; }
+
+# Every .env read is relative to DEPLOY, so it has to be absolute before the
+# script cd's into it — CONSOLE_DEPLOY=./deploy otherwise reads ./deploy twice.
+case "$DEPLOY" in
+  /*) ;;
+  *) DEPLOY="$PWD/${DEPLOY#./}" ;;
+esac
+
 envval() { sed -nE "s/^$1=(.*)$/\1/p" "$DEPLOY/.env" | tail -1; }
 
 while [ $# -gt 0 ]; do
@@ -79,8 +87,8 @@ if [ -z "$COMMIT" ]; then
 fi
 [ -n "$COMMIT" ] ||
   die "$IMAGE carries no revision label and no --commit was given, so /api/health could not be
-       checked against it. Build with --label org.opencontainers.image.revision=\$(git rev-parse HEAD),
-       or pass --commit <sha>."
+       checked against it. Build with --build-arg SOURCE_COMMIT=\$(git rev-parse HEAD), or pass
+       --commit <sha>."
 
 OLD_IMAGE=$(envval CONSOLE_IMAGE)
 OLD_COMMIT=$(envval SOURCE_COMMIT)
@@ -196,7 +204,22 @@ diagnose() {
 }
 
 echo "release: recreate"
-if ! recreate || ! probe "$WANT"; then
+rec_rc=0
+recreate || rec_rc=$?
+
+# A daemon that cannot finish `up -d` will not finish a second one either, and the
+# rollback recreate below would hang exactly the same way — which is how the
+# 2026-12-06 outage got longer. Report the wedge once, put the pin back, and say
+# plainly that the console is down rather than waiting on docker again.
+if [ "$rec_rc" = 124 ]; then
+  diagnose
+  cp -p "$BAK" .env
+  echo "release: .env is back on ${OLD_IMAGE:-what it held before}; no rollback recreate was attempted." >&2
+  echo "release: the console is DOWN until the container above is cleared by hand." >&2
+  exit 1
+fi
+
+if [ "$rec_rc" != 0 ] || ! probe "$WANT"; then
   diagnose
   if [ "$ROLLBACK" = 0 ]; then
     echo "release: --no-rollback, so .env keeps $IMAGE and its pin stays unverified." >&2

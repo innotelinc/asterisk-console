@@ -66,6 +66,16 @@ VOLUME ["/data"]
 
 EXPOSE 8080
 
+# The commit this image was built from, so a release can name the build without
+# being told (`docker image inspect --format '{{index .Config.Labels
+# "org.opencontainers.image.revision"}}'`). It is declarative: it records what the
+# build was told, which is why the build passes the real sha.
+#   docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t …
+# Declared after the COPY/RUN layers so a new commit only re-labels the image
+# instead of rebuilding the dependency install and the web bundle.
+ARG SOURCE_COMMIT=
+LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
