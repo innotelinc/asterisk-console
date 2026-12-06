@@ -125,7 +125,11 @@ const registration = (ext, live) => {
   return 'Not reported';
 };
 
-export async function mirror() {
+/**
+ * One pass, one writer. `mirror()` below serialises callers inside this process;
+ * the transaction makes the pass atomic for any other process sharing /data.
+ */
+async function mirrorNow() {
   if (!platformManaged()) return { skipped: 'not configured' };
   const lines = await api('/api/lines');
   // When the platform cannot reach the switch it says so rather than guessing
@@ -133,6 +137,27 @@ export async function mirror() {
   const live = lines.live !== false;
   const { getDb } = await import('./db.js');
   const db = getDb();
+  // BEGIN IMMEDIATE takes the write lock before the first read, so a second
+  // process cannot read a line as absent while this one is about to insert it.
+  // A second writer waits here (busy_timeout in db.js) instead of failing.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    writeRows(db, lines, live);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* the transaction is already gone */ }
+    throw error;
+  }
+  return {
+    extensions: (lines.extensions || []).length,
+    trunks: (lines.trunks || []).length,
+    live: Boolean(lines.live),
+    at: lines.at,
+  };
+}
+
+/** The rows of one pass. Synchronous: it runs inside mirrorNow's transaction. */
+function writeRows(db, lines, live) {
   ensureBridge(db);
 
   const keep = new Set();
@@ -140,38 +165,32 @@ export async function mirror() {
     const extension = Number(ext.extension);
     if (!Number.isFinite(extension)) continue;
     keep.add(ext.id);
-    const existing = db.prepare('SELECT id, secret FROM extensions WHERE extension = ?').get(extension);
-    const secret = existing?.secret || '';
-    if (existing) {
-      db.prepare(
-        `UPDATE extensions SET name = ?, email = ?, tech = 'pjsip', voicemail = ?,
-           context = coalesce(context, 'from-internal'), enabled = ?, registered = ?,
-           platform_id = ?, updated_at = datetime('now') WHERE id = ?`
-      ).run(
-        text(ext.displayName, String(extension)),
-        text(ext.email) || null,
-        ext.voicemail ? 1 : 0,
-        ext.enabled ? 1 : 0,
-        registration(ext, live),
-        ext.id,
-        existing.id
-      );
-    } else {
-      db.prepare(
-        `INSERT INTO extensions (extension, name, email, tech, secret, voicemail, context,
-           codecs, max_contacts, recording, ring_time, enabled, registered, platform_id)
-         VALUES (?, ?, ?, 'pjsip', ?, ?, 'from-internal', 'ulaw,alaw', 3, 'never', 20, ?, ?, ?)`
-      ).run(
-        extension,
-        text(ext.displayName, String(extension)),
-        text(ext.email) || null,
-        secret,
-        ext.voicemail ? 1 : 0,
-        ext.enabled ? 1 : 0,
-        registration(ext, live),
-        ext.id
-      );
-    }
+    // One statement, so a row another writer has just inserted with the same
+    // number is updated rather than inserted twice. The conflict arm leaves the
+    // local secret (and context) alone: the platform never sends the secret, and
+    // blanking it here would break the handset that registers with it.
+    db.prepare(
+      `INSERT INTO extensions (extension, name, email, tech, secret, voicemail, context,
+         codecs, max_contacts, recording, ring_time, enabled, registered, platform_id)
+       VALUES (?, ?, ?, 'pjsip', '', ?, 'from-internal', 'ulaw,alaw', 3, 'never', 20, ?, ?, ?)
+       ON CONFLICT(extension) DO UPDATE SET
+         name = excluded.name,
+         email = excluded.email,
+         tech = excluded.tech,
+         voicemail = excluded.voicemail,
+         enabled = excluded.enabled,
+         registered = excluded.registered,
+         platform_id = excluded.platform_id,
+         updated_at = datetime('now')`
+    ).run(
+      extension,
+      text(ext.displayName, String(extension)),
+      text(ext.email) || null,
+      ext.voicemail ? 1 : 0,
+      ext.enabled ? 1 : 0,
+      registration(ext, live),
+      ext.id
+    );
   }
   const localExtensions = db.prepare('SELECT id, platform_id FROM extensions').all();
   for (const row of localExtensions) {
@@ -181,7 +200,6 @@ export async function mirror() {
   const keepTrunks = new Set();
   for (const trunk of lines.trunks || []) {
     keepTrunks.add(trunk.id);
-    const existing = db.prepare('SELECT id FROM trunks WHERE name = ?').get(text(trunk.name));
     const values = [
       text(trunk.name),
       'pjsip',
@@ -195,31 +213,43 @@ export async function mirror() {
       trunk.enabled ? 1 : 0,
       trunk.id,
     ];
-    if (existing) {
-      db.prepare(
-        `UPDATE trunks SET tech = ?, host = ?, port = ?, username = ?, registration = ?,
-           from_user = ?, context = ?, codecs = ?, enabled = ?, platform_id = ?,
-           updated_at = datetime('now') WHERE id = ?`
-      ).run(...values.slice(1), existing.id);
-    } else {
-      db.prepare(
-        `INSERT INTO trunks (name, tech, host, port, username, registration, from_user,
-           context, codecs, enabled, platform_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(...values);
-    }
+    // Same rule as extensions: keyed on the name the platform owns.
+    db.prepare(
+      `INSERT INTO trunks (name, tech, host, port, username, registration, from_user,
+         context, codecs, enabled, platform_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET
+         tech = excluded.tech,
+         host = excluded.host,
+         port = excluded.port,
+         username = excluded.username,
+         registration = excluded.registration,
+         from_user = excluded.from_user,
+         context = excluded.context,
+         codecs = excluded.codecs,
+         enabled = excluded.enabled,
+         platform_id = excluded.platform_id,
+         updated_at = datetime('now')`
+    ).run(...values);
   }
   const localTrunks = db.prepare('SELECT id, platform_id FROM trunks').all();
   for (const row of localTrunks) {
     if (!keepTrunks.has(row.platform_id)) db.prepare('DELETE FROM trunks WHERE id = ?').run(row.id);
   }
+}
 
-  return {
-    extensions: (lines.extensions || []).length,
-    trunks: (lines.trunks || []).length,
-    live: Boolean(lines.live),
-    at: lines.at,
-  };
+/**
+ * Mirror passes run one at a time. The boot pass and a manual one (a
+ * write-through, the timer) used to overlap: both read the same line as absent,
+ * both inserted it, and the loser died on "SQLite constraint failed". Queued,
+ * the second pass starts from the first one's committed rows.
+ */
+let mirrorTail = Promise.resolve();
+
+export function mirror() {
+  const run = mirrorTail.then(() => mirrorNow(), () => mirrorNow());
+  mirrorTail = run.then(() => {}, () => {});
+  return run;
 }
 
 /** Mirror on a timer, and once at boot. A failure is logged, never thrown. */
