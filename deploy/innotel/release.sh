@@ -20,13 +20,18 @@
 #      build answers. It never leaves .env naming a build that was not seen
 #      healthy.
 #
+# A wedged `up -d` is the one failure that is not retried: a rollback recreate
+# would wait on the same daemon, so that path prints the diagnostics once,
+# restores the pin (unless --no-rollback) without recreating again, and says the
+# console is down until the container is cleared by hand.
+#
 #   --commit <sha>       the commit the image carries (default: the image's
 #                        org.opencontainers.image.revision label); a short sha
 #                        is compared by prefix
 #   --port <port>        published console port (default 8082, CONSOLE_PORT)
 #   --wait <seconds>     how long health may take (default 120)
 #   --recreate-wait <s>  how long `compose up -d` may take (default 240)
-#   --no-rollback        keep the new pin even when health fails
+#   --no-rollback        keep the new pin when health fails or the daemon wedges
 #   --dry-run            check the tag, commit and compose file, change nothing
 #
 # Exit: 0 shipped and seen healthy; 1 the recreate failed (rolled back unless
@@ -66,7 +71,7 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --no-rollback) ROLLBACK=0; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"; exit 0 ;;
     -*) die "unknown argument $1" ;;
     *) [ -z "$IMAGE" ] || die "one image tag at a time (already have $IMAGE)"; IMAGE=$1; shift ;;
   esac
@@ -213,8 +218,12 @@ recreate || rec_rc=$?
 # plainly that the console is down rather than waiting on docker again.
 if [ "$rec_rc" = 124 ]; then
   diagnose
-  cp -p "$BAK" .env
-  echo "release: .env is back on ${OLD_IMAGE:-what it held before}; no rollback recreate was attempted." >&2
+  if [ "$ROLLBACK" = 0 ]; then
+    echo "release: --no-rollback, so .env keeps $IMAGE although no container was recreated; its pin stays unverified." >&2
+  else
+    cp -p "$BAK" .env
+    echo "release: .env is back on ${OLD_IMAGE:-what it held before}; no rollback recreate was attempted." >&2
+  fi
   echo "release: the console is DOWN until the container above is cleared by hand." >&2
   exit 1
 fi
