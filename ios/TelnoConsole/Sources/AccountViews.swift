@@ -206,7 +206,7 @@ struct AccountScreen: View {
         do {
             me = dict(try await TelnoAPI.shared.get("/me"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -387,7 +387,7 @@ struct BillingScreen: View {
             let accountPayload = dict(try await TelnoAPI.shared.get("/billing/accounts"))
             accounts = accountPayload.a("items")
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -504,7 +504,7 @@ struct HealthScreen: View {
         do {
             health = dict(try await TelnoAPI.shared.get("/health/summary"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }

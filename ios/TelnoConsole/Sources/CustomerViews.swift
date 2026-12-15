@@ -310,7 +310,7 @@ struct CustomerHomeView: View {
             data = dict(payload)
             lines = data.a("lines")
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -507,7 +507,7 @@ struct CustomerCallsView: View {
             let payload = try await TelnoAPI.shared.get("/me/calls")
             calls = list(payload)
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -701,7 +701,7 @@ struct CustomerInboxView: View {
             messages = list(try await TelnoAPI.shared.get("/me/messages"))
             faxes = list(try await TelnoAPI.shared.get("/me/fax"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }

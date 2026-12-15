@@ -253,7 +253,7 @@ struct StaffOverviewView: View {
             stats = dict(try await TelnoAPI.shared.get("/calls/stats"))
             crm = dict(try await TelnoAPI.shared.get("/crm/overview"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         if let payload = try? await TelnoAPI.shared.get("/health/summary") {
             health = dict(payload)
@@ -418,7 +418,7 @@ struct StaffLinesView: View {
             numbers = list(try await TelnoAPI.shared.get("/numbers", query: ["limit": "100"]))
             trunks = list(try await TelnoAPI.shared.get("/trunks"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -627,7 +627,7 @@ struct StaffCallsView: View {
             total = payload.i("total", calls.count)
             active = payload.i("active")
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -732,7 +732,7 @@ struct StaffCustomersView: View {
             let payload = dict(try await TelnoAPI.shared.get("/crm/customers", query: ["limit": "50"]))
             customers = payload.a("items")
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
@@ -1026,7 +1026,7 @@ struct CustomerDetailView: View {
         do {
             detail = dict(try await TelnoAPI.shared.get("/crm/customers/\(id)"))
         } catch {
-            error = apiMessage(error)
+            self.error = apiMessage(error)
         }
         loading = false
     }
