@@ -10,5 +10,10 @@ data*/
 .DS_Store
 npm-debug.log*
 
+# native iOS build output
+ios/TelnoConsole/build/
+ios/TelnoConsole/TelnoConsole.xcodeproj/
+ios/TelnoConsole/Resources/Info.plist.bak
+
 # scratch: local release/build helpers and saved image tarballs (never commit)
 .tmp/
