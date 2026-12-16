@@ -41,6 +41,14 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Telno uses the microphone for your softphone calls and voice features.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Telno uses the camera for video calls and screen sharing.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

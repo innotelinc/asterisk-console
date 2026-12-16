@@ -222,6 +222,12 @@ struct StaffMoreView: View {
             List {
                 Section("Console") {
                     NavigationLink {
+                        StaffCustomersScreen()
+                            .navigationTitle("Customers")
+                    } label: {
+                        Label("Customers", systemImage: "person.2.fill")
+                    }
+                    NavigationLink {
                         BillingScreen()
                             .navigationTitle("Billing")
                     } label: {

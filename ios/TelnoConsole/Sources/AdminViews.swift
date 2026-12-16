@@ -5,12 +5,12 @@ struct StaffTabs: View {
         TabView {
             StaffOverviewView()
                 .tabItem { Label("Overview", systemImage: "square.grid.2x2.fill") }
+            SoftphoneTabView()
+                .tabItem { Label("Dial", systemImage: "phone.fill") }
             StaffLinesView()
-                .tabItem { Label("Lines", systemImage: "phone.fill") }
+                .tabItem { Label("Lines", systemImage: "phone.connection.fill") }
             StaffCallsView()
                 .tabItem { Label("Calls", systemImage: "clock.arrow.circlepath") }
-            StaffCustomersView()
-                .tabItem { Label("Customers", systemImage: "person.2.fill") }
             StaffMoreView()
                 .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }
         }
@@ -636,6 +636,15 @@ struct StaffCallsView: View {
 // MARK: - Customers
 
 struct StaffCustomersView: View {
+    var body: some View {
+        NavigationStack {
+            StaffCustomersScreen()
+                .navigationTitle("Customers")
+        }
+    }
+}
+
+struct StaffCustomersScreen: View {
     @State private var overview: J = [:]
     @State private var customers: [J] = []
     @State private var query = ""
@@ -643,8 +652,7 @@ struct StaffCustomersView: View {
     @State private var error = ""
 
     var body: some View {
-        NavigationStack {
-            Group {
+        Group {
                 if loading && customers.isEmpty {
                     LoadingView()
                 } else if !error.isEmpty && customers.isEmpty {
@@ -705,11 +713,9 @@ struct StaffCustomersView: View {
                     .listStyle(.insetGrouped)
                     .refreshable { await load() }
                 }
-            }
-            .navigationTitle("Customers")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search name, email or company")
-            .task { if customers.isEmpty { await load() } }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search name, email or company")
+        .task { if customers.isEmpty { await load() } }
     }
 
     private var filtered: [J] {

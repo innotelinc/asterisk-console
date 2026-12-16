@@ -37,7 +37,8 @@ struct LoginView: View {
                     VStack(spacing: 12) {
                         FeatureRow(icon: "person.badge.key.fill", title: "Sign in with My Telno", detail: "Use your existing My Telno account and Authentik identity.")
                         FeatureRow(icon: "phone.fill", title: "Customer & operator views", detail: "Lines, voicemail, calls, customers, billing and health.")
-                        FeatureRow(icon: "lock.shield.fill", title: "Built for iPhone", detail: "Native SwiftUI screens, Keychain session storage and no embedded website shell.")
+                        FeatureRow(icon: "video.fill", title: "Full softphone", detail: "Voice and video calls with SCIF, caller ID choice and voice changer.")
+                        FeatureRow(icon: "lock.shield.fill", title: "Built for iPhone", detail: "Native SwiftUI screens and Keychain session storage.")
                     }
 
                     VStack(spacing: 12) {

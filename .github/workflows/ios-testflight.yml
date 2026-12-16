@@ -23,7 +23,7 @@ on:
       build_number:
         description: CFBundleVersion for this build — must be higher than the last uploaded build
         type: string
-        default: '3'
+        default: '4'
   push:
     tags:
       - 'ios-v*'
@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 45
     env:
       MARKETING_VERSION: ${{ inputs.marketing_version || '1.0' }}
-      BUILD_NUMBER: ${{ inputs.build_number || '3' }}
+      BUILD_NUMBER: ${{ inputs.build_number || '4' }}
     steps:
       - uses: actions/checkout@v4
 

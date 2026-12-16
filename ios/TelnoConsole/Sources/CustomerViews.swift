@@ -5,8 +5,10 @@ struct CustomerTabs: View {
         TabView {
             CustomerHomeView()
                 .tabItem { Label("Home", systemImage: "house.fill") }
+            SoftphoneTabView()
+                .tabItem { Label("Dial", systemImage: "phone.fill") }
             CustomerCallsView()
-                .tabItem { Label("Calls", systemImage: "phone.fill") }
+                .tabItem { Label("Calls", systemImage: "clock.arrow.circlepath") }
             CustomerInboxView()
                 .tabItem { Label("Inbox", systemImage: "tray.full.fill") }
             AccountView()
