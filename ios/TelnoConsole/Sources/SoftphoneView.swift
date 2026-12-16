@@ -177,7 +177,7 @@ struct SoftphoneWebView: UIViewRepresentable {
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
             if let url = navigationAction.request.url {
-                let host = (url.host || "").lowercased()
+                let host = (url.host ?? "").lowercased()
                 let path = url.path.lowercased()
                 if host.contains("auth.innotel.us") || path.hasPrefix("/oauth2") || path == "/login" {
                     decisionHandler(.cancel)
